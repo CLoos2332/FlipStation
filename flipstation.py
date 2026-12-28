@@ -10,6 +10,8 @@ from email.utils import parsedate_to_datetime
 from version import APP_NAME, VERSION, BUILD_LABEL, UPDATE_REPOSITORY
 from updater import check_latest_release, download_verified_release, NoPublishedReleaseError
 from maintenance import preview_cache_clear, clear_cache
+from inventory import InventoryRepository, STATUSES
+from deal_scoring import score_deal
 
 APP_DIR = os.path.join(os.getenv('LOCALAPPDATA', os.path.expanduser('~')), 'FlipStation')
 os.makedirs(APP_DIR, exist_ok=True)
@@ -35,7 +37,7 @@ class Store:
         self.db.execute('PRAGMA busy_timeout=15000')
         if db_path != ':memory:': self.db.execute('PRAGMA journal_mode=WAL')
         self.db.executescript('''
-        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sku TEXT, category TEXT, retailer TEXT, url TEXT, buy_price REAL NOT NULL DEFAULT 0, quantity INTEGER NOT NULL DEFAULT 1, fee_pct REAL NOT NULL DEFAULT 13.25, fee_fixed REAL NOT NULL DEFAULT 0, outbound_shipping REAL NOT NULL DEFAULT 0, min_profit REAL NOT NULL DEFAULT 25, min_roi REAL NOT NULL DEFAULT 20, min_comps INTEGER NOT NULL DEFAULT 5, max_comp_age INTEGER NOT NULL DEFAULT 30, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sku TEXT, category TEXT, retailer TEXT, url TEXT, buy_price REAL NOT NULL DEFAULT 0, quantity INTEGER NOT NULL DEFAULT 1, fee_pct REAL NOT NULL DEFAULT 13.25, fee_fixed REAL NOT NULL DEFAULT 0, outbound_shipping REAL NOT NULL DEFAULT 0, min_profit REAL NOT NULL DEFAULT 25, min_roi REAL NOT NULL DEFAULT 20, min_comps INTEGER NOT NULL DEFAULT 5, max_comp_age INTEGER NOT NULL DEFAULT 30, condition TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS comps(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL, sold_date TEXT NOT NULL, marketplace TEXT NOT NULL, sold_price REAL NOT NULL, buyer_shipping REAL NOT NULL DEFAULT 0, condition TEXT, exact_match INTEGER NOT NULL DEFAULT 1, url TEXT, FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS feeds(id INTEGER PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL DEFAULT 1, added_at TEXT NOT NULL);
@@ -43,30 +45,40 @@ class Store:
         CREATE INDEX IF NOT EXISTS idx_comps_product_date ON comps(product_id,sold_date DESC);
         CREATE INDEX IF NOT EXISTS idx_feed_items_seen ON feed_items(seen_at DESC);
         ''')
+        product_columns={row['name'] for row in self.db.execute('PRAGMA table_info(products)')}
+        if 'condition' not in product_columns:
+            self.db.execute("ALTER TABLE products ADD COLUMN condition TEXT NOT NULL DEFAULT ''")
         defaults = {'min_profit':'25','min_roi':'20','min_comps':'5','max_comp_age':'30','auto_mode':'Review only','update_repo':UPDATE_REPOSITORY}
         for k,v in defaults.items(): self.db.execute('INSERT OR IGNORE INTO settings VALUES (?,?)',(k,v))
         # Upgrade existing installations created before the default update channel existed.
         self.db.execute("UPDATE settings SET value=? WHERE key='update_repo' AND trim(value)=''", (UPDATE_REPOSITORY,))
         self.db.commit()
+        self.inventory = InventoryRepository(self.db)
     def setting(self,k): return self.db.execute('SELECT value FROM settings WHERE key=?',(k,)).fetchone()[0]
     def set_setting(self,k,v): self.db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',(k,str(v))); self.db.commit()
     def products(self): return self.db.execute('SELECT * FROM products ORDER BY id DESC').fetchall()
     def product(self,pid): return self.db.execute('SELECT * FROM products WHERE id=?',(pid,)).fetchone()
     def add_product(self,vals):
-        self.db.execute('INSERT INTO products(name,sku,category,retailer,url,buy_price,quantity,fee_pct,fee_fixed,outbound_shipping,min_profit,min_roi,min_comps,max_comp_age,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(*vals,datetime.now().isoformat(timespec='seconds'))); self.db.commit()
+        vals=tuple(vals)
+        if len(vals)==14: vals=(*vals,'')
+        if len(vals)!=15: raise ValueError('Product details are incomplete.')
+        self.db.execute('INSERT INTO products(name,sku,category,retailer,url,buy_price,quantity,fee_pct,fee_fixed,outbound_shipping,min_profit,min_roi,min_comps,max_comp_age,condition,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(*vals,datetime.now().isoformat(timespec='seconds'))); self.db.commit()
     def update_product(self,pid,vals):
-        self.db.execute('UPDATE products SET name=?,sku=?,category=?,retailer=?,url=?,buy_price=?,quantity=?,fee_pct=?,fee_fixed=?,outbound_shipping=?,min_profit=?,min_roi=?,min_comps=?,max_comp_age=? WHERE id=?',(*vals,pid)); self.db.commit()
+        vals=tuple(vals)
+        if len(vals)==14: vals=(*vals,'')
+        if len(vals)!=15: raise ValueError('Product details are incomplete.')
+        self.db.execute('UPDATE products SET name=?,sku=?,category=?,retailer=?,url=?,buy_price=?,quantity=?,fee_pct=?,fee_fixed=?,outbound_shipping=?,min_profit=?,min_roi=?,min_comps=?,max_comp_age=?,condition=? WHERE id=?',(*vals,pid)); self.db.commit()
     def delete_product(self,pid): self.db.execute('DELETE FROM comps WHERE product_id=?',(pid,)); self.db.execute('DELETE FROM products WHERE id=?',(pid,)); self.db.commit()
     def comps(self,pid): return self.db.execute('SELECT * FROM comps WHERE product_id=? ORDER BY sold_date DESC,id DESC',(pid,)).fetchall()
     def add_comp(self,vals):
-        exists=self.db.execute('''SELECT 1 FROM comps WHERE product_id=? AND sold_date=? AND lower(marketplace)=lower(?) AND sold_price=? AND buyer_shipping=? AND COALESCE(url,'')=COALESCE(?,'') LIMIT 1''',(vals[0],vals[1],vals[2],vals[3],vals[4],vals[7])).fetchone()
+        exists=self.db.execute('''SELECT 1 FROM comps WHERE product_id=? AND sold_date=? AND lower(marketplace)=lower(?) AND sold_price=? AND buyer_shipping=? AND lower(trim(COALESCE(condition,'')))=lower(trim(COALESCE(? ,''))) AND exact_match=? AND COALESCE(url,'')=COALESCE(?,'') LIMIT 1''',(vals[0],vals[1],vals[2],vals[3],vals[4],vals[5],vals[6],vals[7])).fetchone()
         if exists: return False
         self.db.execute('INSERT INTO comps(product_id,sold_date,marketplace,sold_price,buyer_shipping,condition,exact_match,url) VALUES (?,?,?,?,?,?,?,?)',vals); self.db.commit(); return True
     def add_comps_batch(self,rows):
         inserted=0
         with self.db:
             for row in rows:
-                exists=self.db.execute('''SELECT 1 FROM comps WHERE product_id=? AND sold_date=? AND lower(marketplace)=lower(?) AND sold_price=? AND buyer_shipping=? AND COALESCE(url,'')=COALESCE(?,'') LIMIT 1''',(row[0],row[1],row[2],row[3],row[4],row[7])).fetchone()
+                exists=self.db.execute('''SELECT 1 FROM comps WHERE product_id=? AND sold_date=? AND lower(marketplace)=lower(?) AND sold_price=? AND buyer_shipping=? AND lower(trim(COALESCE(condition,'')))=lower(trim(COALESCE(? ,''))) AND exact_match=? AND COALESCE(url,'')=COALESCE(?,'') LIMIT 1''',(row[0],row[1],row[2],row[3],row[4],row[5],row[6],row[7])).fetchone()
                 if not exists:
                     self.db.execute('INSERT INTO comps(product_id,sold_date,marketplace,sold_price,buyer_shipping,condition,exact_match,url) VALUES (?,?,?,?,?,?,?,?)',row)
                     inserted+=1
@@ -78,6 +90,31 @@ class Store:
     def add_feed_item(self,feed_id,title,url,published,summary,price):
         cur=self.db.execute('INSERT OR IGNORE INTO feed_items(feed_id,title,url,published_at,summary,detected_price,seen_at) VALUES (?,?,?,?,?,?,?)',(feed_id,title,url,published,summary,price,datetime.now().isoformat(timespec='seconds'))); self.db.commit(); return cur.rowcount>0
     def feed_items(self): return self.db.execute('SELECT i.*,f.name AS feed_name FROM feed_items i JOIN feeds f ON f.id=i.feed_id ORDER BY COALESCE(i.published_at,i.seen_at) DESC LIMIT 500').fetchall()
+
+
+class NavigationController:
+    """Persistent left navigation for the application's page frames."""
+    def __init__(self, buttons_parent, content_parent):
+        self.buttons_parent=buttons_parent; self.content_parent=content_parent
+        self.pages=[]; self.current=None
+
+    def add(self, page, text):
+        label=text.strip()
+        button=tk.Button(self.buttons_parent,text=label,anchor='w',command=lambda target=page:self.select(target),
+                         bg='#102743',fg=COLORS['muted'],activebackground='#294D75',activeforeground=COLORS['ink'],
+                         relief='flat',bd=0,padx=15,pady=12,cursor='hand2',font=('Segoe UI Semibold',10),takefocus=True)
+        button.pack(fill='x',padx=8,pady=2)
+        page.place(in_=self.content_parent,x=0,y=0,relwidth=1,relheight=1)
+        self.pages.append((page,button))
+        if self.current is None: self.select(page)
+
+    def select(self, page):
+        for candidate,button in self.pages:
+            selected=candidate is page
+            button.configure(bg=('#294D75' if selected else '#102743'),fg=(COLORS['ink'] if selected else COLORS['muted']))
+            if selected: candidate.lift()
+        self.current=page
+
 
 class FlipStation(tk.Tk):
     def __init__(self):
@@ -144,7 +181,16 @@ class FlipStation(tk.Tk):
         return b
     def build(self):
         self.configure(bg=COLORS['bg'])
-        head=tk.Frame(self,bg=COLORS['bg']); head.pack(fill='x',padx=28,pady=(18,10))
+        shell=tk.Frame(self,bg=COLORS['bg']); shell.pack(fill='both',expand=True)
+        sidebar=tk.Frame(shell,bg='#102743',width=208,highlightthickness=1,highlightbackground='#1D3A5A'); sidebar.pack(side='left',fill='y'); sidebar.pack_propagate(False)
+        side_brand=tk.Frame(sidebar,bg='#102743',padx=17,pady=21); side_brand.pack(fill='x')
+        self.label(side_brand,'FLIPSTATION',bg='#102743',fg=COLORS['ink'],font=('Segoe UI Semibold',16)).pack(anchor='w')
+        self.label(side_brand,'RESALE INTELLIGENCE',bg='#102743',fg=COLORS['muted'],font=('Segoe UI Semibold',8)).pack(anchor='w',pady=(3,0))
+        self.label(sidebar,'WORKSPACE',bg='#102743',fg='#87A7C8',font=('Segoe UI Semibold',8)).pack(anchor='w',padx=19,pady=(13,6))
+        nav_items=tk.Frame(sidebar,bg='#102743'); nav_items.pack(fill='x')
+        self.label(sidebar,'LOCAL-FIRST  ·  REVIEW MODE',bg='#102743',fg='#87A7C8',font=('Segoe UI Semibold',8)).pack(side='bottom',anchor='w',padx=18,pady=16)
+        workspace=tk.Frame(shell,bg=COLORS['bg']); workspace.pack(side='left',fill='both',expand=True); self.workspace=workspace
+        head=tk.Frame(workspace,bg=COLORS['bg']); head.pack(fill='x',padx=25,pady=(14,8))
         icon_path=os.path.join(os.path.dirname(__file__),'FlipStation_icon.png')
         try:
             self.brand_icon=tk.PhotoImage(file=icon_path).subsample(25,25)
@@ -160,8 +206,8 @@ class FlipStation(tk.Tk):
         self.label(badge,'✦  PLAYER MODE  ·  REVIEW ONLY',bg=COLORS['mint'],fg='#75E0B0',font=('Segoe UI Semibold',9)).pack()
         # Dedicated update strip keeps the updater visible at Windows display scaling
         # levels where the compact header actions could otherwise be clipped.
-        update_strip=tk.Frame(self,bg=COLORS['panel2'],padx=14,pady=9,highlightthickness=1,highlightbackground=COLORS['line'])
-        update_strip.pack(fill='x',padx=28,pady=(0,10))
+        update_strip=tk.Frame(workspace,bg=COLORS['panel2'],padx=14,pady=9,highlightthickness=1,highlightbackground=COLORS['line'])
+        update_strip.pack(fill='x',padx=25,pady=(0,9))
         self.update_button=self.btn(update_strip,'↻  CHECK FOR UPDATES',self.check_for_updates,True)
         self.update_button.configure(padx=22,pady=11,font=('Segoe UI Semibold',10),takefocus=True,highlightthickness=1,highlightbackground='#72E8B2')
         self.update_button.pack(side='left')
@@ -175,17 +221,18 @@ class FlipStation(tk.Tk):
         app_menu.add_cascade(label='Help',menu=help_menu)
         self.configure(menu=app_menu)
         # Bright game-style welcome strip
-        hero=tk.Frame(self,bg=COLORS['peach'],padx=20,pady=13); hero.pack(fill='x',padx=28,pady=(0,12))
+        hero=tk.Frame(workspace,bg=COLORS['peach'],padx=20,pady=12); hero.pack(fill='x',padx=25,pady=(0,10))
         hero_left=tk.Frame(hero,bg=COLORS['peach']); hero_left.pack(side='left',fill='x',expand=True)
         self.label(hero_left,'READY TO LEVEL UP YOUR FLIPS?',bg=COLORS['peach'],fg=COLORS['ink'],font=('Segoe UI Semibold',12)).pack(anchor='w')
         self.label(hero_left,'Track your watchlist, compare real sales and spot your next good buy.',bg=COLORS['peach'],fg=COLORS['muted'],font=('Segoe UI',9)).pack(anchor='w',pady=(3,0))
         hero_right=tk.Frame(hero,bg=COLORS['peach']); hero_right.pack(side='right')
         self.label(hero_right,'✦  FLIP SMARTER',bg=COLORS['peach'],fg=COLORS['green'],font=('Segoe UI Semibold',10)).pack(anchor='e')
-        self.nb=ttk.Notebook(self); self.nb.pack(fill='both',expand=True,padx=28,pady=(0,10))
-        self.dashboard=tk.Frame(self.nb,bg=COLORS['bg']); self.products_tab=tk.Frame(self.nb,bg=COLORS['bg']); self.comps_tab=tk.Frame(self.nb,bg=COLORS['bg']); self.market_tab=tk.Frame(self.nb,bg=COLORS['bg']); self.scanner_tab=tk.Frame(self.nb,bg=COLORS['bg']); self.settings_tab=tk.Frame(self.nb,bg=COLORS['bg'])
-        self.nb.add(self.dashboard,text='  🏆  Overview  '); self.nb.add(self.products_tab,text='  🎒  Products & AutoBuy  '); self.nb.add(self.comps_tab,text='  📊  Sold Comps  '); self.nb.add(self.market_tab,text='  🔎  Market Research  '); self.nb.add(self.scanner_tab,text='  ⚡  Deal Scanner  '); self.nb.add(self.settings_tab,text='  ⚙  Settings  ')
-        self.build_dashboard(); self.build_products(); self.build_comps(); self.build_market(); self.build_scanner(); self.build_settings()
-        footer=tk.Frame(self,bg=COLORS['bg']); footer.pack(fill='x',padx=28,pady=(0,10))
+        page_host=tk.Frame(workspace,bg=COLORS['bg']); page_host.pack(fill='both',expand=True,padx=25,pady=(0,4))
+        self.nb=NavigationController(nav_items,page_host)
+        self.dashboard=tk.Frame(page_host,bg=COLORS['bg']); self.products_tab=tk.Frame(page_host,bg=COLORS['bg']); self.comps_tab=tk.Frame(page_host,bg=COLORS['bg']); self.market_tab=tk.Frame(page_host,bg=COLORS['bg']); self.scanner_tab=tk.Frame(page_host,bg=COLORS['bg']); self.inventory_tab=tk.Frame(page_host,bg=COLORS['bg']); self.settings_tab=tk.Frame(page_host,bg=COLORS['bg'])
+        self.nb.add(self.dashboard,text='  🏆  Overview  '); self.nb.add(self.products_tab,text='  🎒  Products  '); self.nb.add(self.comps_tab,text='  📊  Sold Comparables  '); self.nb.add(self.market_tab,text='  🔎  Market Research  '); self.nb.add(self.scanner_tab,text='  ⚡  Deal Scanner  '); self.nb.add(self.inventory_tab,text='  📦  Inventory  '); self.nb.add(self.settings_tab,text='  ⚙  Settings  ')
+        self.build_dashboard(); self.build_products(); self.build_comps(); self.build_market(); self.build_scanner(); self.build_inventory(); self.build_settings()
+        footer=tk.Frame(workspace,bg=COLORS['bg']); footer.pack(fill='x',padx=25,pady=(3,8))
         self.label(footer,f'FLIPSTATION {BUILD_LABEL}  •  LOCAL-FIRST  •  PAYMENT DETAILS NEVER STORED',bg=COLORS['bg'],fg=COLORS['muted'],font=('Segoe UI',8)).pack(side='left')
         self.label(footer,'●  READY FOR YOUR NEXT FLIP',bg=COLORS['bg'],fg=COLORS['success'],font=('Segoe UI Semibold',8)).pack(side='right')
     def card(self,parent,title,value,sub,fg=None):
@@ -219,10 +266,109 @@ class FlipStation(tk.Tk):
         self.btn(right,'Tune buying rules',lambda:self.nb.select(self.settings_tab)).pack(anchor='w')
     def build_products(self):
         top=tk.Frame(self.products_tab,bg=COLORS['bg']); top.pack(fill='x',padx=16,pady=16); self.label(top,'Product watchlist',bg=COLORS['bg'],font=('Segoe UI Semibold',16)).pack(side='left'); self.btn(top,'＋ Add product',self.add_product_dialog,True).pack(side='right'); self.btn(top,'Delete selected',self.delete_selected).pack(side='right',padx=8)
-        body=tk.Frame(self.products_tab,bg=COLORS['bg']); body.pack(fill='both',expand=True,padx=16,pady=(0,14)); cols=('name','retailer','buy','conservative','profit','roi','comps','decision'); self.prod_tree=ttk.Treeview(body,columns=cols,show='headings'); widths=[210,110,85,105,90,70,65,130]
-        for c,w in zip(cols,widths): self.prod_tree.heading(c,text=c.title()); self.prod_tree.column(c,width=w,anchor='w' if c in ('name','retailer','decision') else 'center')
-        self.prod_tree.tag_configure('eligible',foreground='#79C7AC'); self.prod_tree.tag_configure('blocked',foreground='#E18A98'); self.prod_tree.pack(fill='both',expand=True); self.prod_tree.bind('<<TreeviewSelect>>',self.on_product_select); self.prod_tree.bind('<Double-1>',lambda e:self.edit_selected())
-        bar=tk.Frame(self.products_tab,bg=COLORS['bg']); bar.pack(fill='x',padx=16,pady=(0,16)); self.btn(bar,'Edit selected',self.edit_selected).pack(side='left'); self.btn(bar,'View comps',lambda:self.nb.select(self.comps_tab)).pack(side='left',padx=8); self.btn(bar,'Open product URL',self.open_product_url).pack(side='left')
+        body=tk.Frame(self.products_tab,bg=COLORS['bg']); body.pack(fill='both',expand=True,padx=16,pady=(0,14)); cols=('name','retailer','buy','conservative','profit','roi','comps','decision','score','opportunity'); self.prod_tree=ttk.Treeview(body,columns=cols,show='headings'); widths=[210,110,85,105,90,70,65,130,70,175]
+        for c,w in zip(cols,widths): self.prod_tree.heading(c,text={'score':'Deal score','opportunity':'Opportunity'}.get(c,c.title())); self.prod_tree.column(c,width=w,anchor='w' if c in ('name','retailer','decision','opportunity') else 'center')
+        self.prod_tree.tag_configure('eligible',foreground='#79C7AC'); self.prod_tree.tag_configure('blocked',foreground='#E18A98'); self.prod_tree.tag_configure('strong',foreground=COLORS['success']); self.prod_tree.bind('<<TreeviewSelect>>',self.on_product_select); self.prod_tree.bind('<Double-1>',lambda e:self.edit_selected())
+        horizontal=ttk.Scrollbar(body,orient='horizontal',command=self.prod_tree.xview); self.prod_tree.configure(xscrollcommand=horizontal.set); horizontal.pack(fill='x',side='bottom'); self.prod_tree.pack(fill='both',expand=True)
+        bar=tk.Frame(self.products_tab,bg=COLORS['bg']); bar.pack(fill='x',padx=16,pady=(0,16)); self.btn(bar,'Edit selected',self.edit_selected).pack(side='left'); self.btn(bar,'View comps',lambda:self.nb.select(self.comps_tab)).pack(side='left',padx=8); self.btn(bar,'Open product URL',self.open_product_url).pack(side='left'); self.btn(bar,'Why this score?',self.show_selected_score).pack(side='left',padx=8)
+
+    def build_inventory(self):
+        top=tk.Frame(self.inventory_tab,bg=COLORS['bg']); top.pack(fill='x',padx=16,pady=(16,10))
+        self.label(top,'Inventory',bg=COLORS['bg'],font=('Segoe UI Semibold',17)).pack(side='left')
+        self.btn(top,'＋ Add item',self.inventory_add,True).pack(side='right')
+        bar=tk.Frame(self.inventory_tab,bg=COLORS['bg']); bar.pack(fill='x',padx=16,pady=(0,10))
+        self.inventory_search=self.entry(bar,'Search name, category, source, or marketplace',42); self.inventory_search.pack(side='left')
+        self.inventory_search.bind('<KeyRelease>',lambda event:self.refresh_inventory())
+        self.inventory_status=ttk.Combobox(bar,state='readonly',values=('All statuses',*STATUSES),width=19)
+        self.inventory_status.set('All statuses'); self.inventory_status.pack(side='left',padx=10)
+        self.inventory_status.bind('<<ComboboxSelected>>',lambda event:self.refresh_inventory())
+        self.label(bar,'Realized profit appears only for records marked Sold.',bg=COLORS['bg'],fg=COLORS['muted']).pack(side='right')
+        body=tk.Frame(self.inventory_tab,bg=COLORS['bg']); body.pack(fill='both',expand=True,padx=16,pady=(0,10))
+        columns=('status','name','acquired','cost','listing','sale','realized','roi')
+        self.inventory_tree=ttk.Treeview(body,columns=columns,show='headings')
+        headings={'status':'Status','name':'Item','acquired':'Acquired','cost':'Acquisition cost','listing':'Listing price','sale':'Sale price','realized':'Realized net','roi':'Realized ROI'}
+        widths={'status':120,'name':240,'acquired':105,'cost':125,'listing':115,'sale':105,'realized':125,'roi':105}
+        for key in columns:
+            self.inventory_tree.heading(key,text=headings[key],command=lambda col=key:self.sort_inventory(col))
+            self.inventory_tree.column(key,width=widths[key],anchor='w' if key in ('status','name') else 'center')
+        self.inventory_tree.tag_configure('sold',foreground=COLORS['success'])
+        self.inventory_tree.tag_configure('loss',foreground=COLORS['red'])
+        horizontal=ttk.Scrollbar(body,orient='horizontal',command=self.inventory_tree.xview); self.inventory_tree.configure(xscrollcommand=horizontal.set); horizontal.pack(fill='x',side='bottom'); self.inventory_tree.pack(fill='both',expand=True)
+        self.inventory_tree.bind('<Double-1>',lambda event:self.inventory_edit())
+        actions=tk.Frame(self.inventory_tab,bg=COLORS['bg']); actions.pack(fill='x',padx=16,pady=(0,14))
+        self.btn(actions,'Edit selected',self.inventory_edit).pack(side='left')
+        self.btn(actions,'Delete selected',self.inventory_delete).pack(side='left',padx=8)
+        self._inventory_sort='updated'; self._inventory_desc=True
+
+    def sort_inventory(self, column):
+        key={'name':'name','status':'status','acquired':'acquired','cost':'cost','listing':'listing','sale':'sale','realized':'realized','roi':'roi'}.get(column,'updated')
+        if self._inventory_sort == key:
+            self._inventory_desc=not self._inventory_desc
+        else:
+            self._inventory_sort=key; self._inventory_desc=False
+        self.refresh_inventory()
+
+    def refresh_inventory(self):
+        if not hasattr(self,'inventory_tree'): return
+        for row in self.inventory_tree.get_children(): self.inventory_tree.delete(row)
+        for item in self.store.inventory.list_items(self.inventory_search.get(),self.inventory_status.get(),self._inventory_sort,self._inventory_desc):
+            is_sold=item['status']=='Sold'
+            profit=f"${item['realized_profit']:.2f}" if is_sold else '—'
+            roi=f"{item['roi']:.1f}%" if is_sold and item['roi'] is not None else '—'
+            tags=('sold',) if is_sold and item['realized_profit'] >= 0 else (('loss',) if is_sold else ())
+            self.inventory_tree.insert('', 'end',iid=str(item['id']),values=(item['status'],item['name'],item['acquisition_date'],f"${item['acquisition_cost']:.2f}",f"${item['listing_price']:.2f}" if item['listing_price'] else '—',f"${item['sale_price']:.2f}" if is_sold else '—',profit,roi),tags=tags)
+
+    def _inventory_values_dialog(self, item=None):
+        win=tk.Toplevel(self); win.title('Edit inventory item' if item else 'Add inventory item'); win.configure(bg=COLORS['bg']); win.geometry('790x620'); win.minsize(700,560); win.transient(self); win.grab_set()
+        form=tk.Frame(win,bg=COLORS['bg'],padx=20,pady=16); form.pack(fill='both',expand=True)
+        self.label(form,'Inventory details',bg=COLORS['bg'],font=('Segoe UI Semibold',16)).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,12))
+        fields=[('Product name','name',''),('Category','category',''),('Acquisition date (YYYY-MM-DD)','acquisition_date',date.today().isoformat()),('Purchase source','purchase_source',''),('Purchase price ($)','purchase_price','0'),('Acquisition shipping ($)','acquisition_shipping','0'),('Other acquisition costs ($)','other_acquisition_cost','0'),('Listing price ($)','listing_price','0'),('Marketplace','marketplace',''),('Status','status','Purchased'),('Sale price ($)','sale_price','0'),('Selling fees ($)','selling_fees','0'),('Shipping expense ($)','shipping_expense','0'),('Other transaction costs ($)','other_transaction_cost','0'),('Sale date (YYYY-MM-DD)','sale_date',''),('Product image path','image_path','')]
+        widgets={}
+        for i,(label,key,default) in enumerate(fields):
+            if key=='image_path': row=1+i//2; group=0
+            else: row=1+i//2; group=(i%2)*2
+            self.label(form,label,bg=COLORS['bg']).grid(row=row,column=group,sticky='w',padx=(0,8),pady=5)
+            value=item[key] if item else default
+            if key=='status':
+                widget=ttk.Combobox(form,state='readonly',values=STATUSES,width=24); widget.set(value)
+            else:
+                widget=self.entry(form,value,28)
+            widget.grid(row=row,column=group+1,sticky='ew',pady=5)
+            widgets[key]=widget
+            if key=='image_path':
+                self.btn(form,'Browse…',lambda w=widget:self._browse_inventory_image(w)).grid(row=row,column=2,sticky='e',padx=(5,0))
+        form.columnconfigure(1,weight=1); form.columnconfigure(3,weight=1)
+        note=self.label(form,'Realized net = sale price − selling fees − shipping expense − transaction costs − purchase and acquisition costs. ROI uses the full acquisition cost.',bg=COLORS['bg'],fg=COLORS['muted'],wraplength=720,justify='left')
+        note.grid(row=9,column=0,columnspan=4,sticky='w',pady=(12,5))
+        def save():
+            values={key:widget.get().strip() for key,widget in widgets.items()}
+            try:
+                self.store.inventory.update(item['id'],values) if item else self.store.inventory.create(values)
+            except Exception as exc:
+                messagebox.showerror('Check inventory details',str(exc),parent=win); return
+            win.destroy(); self.refresh_inventory()
+        self.btn(form,'Save inventory item',save,True).grid(row=10,column=3,sticky='e',pady=(10,0))
+
+    def _browse_inventory_image(self, widget):
+        path=filedialog.askopenfilename(parent=self,title='Choose product image',filetypes=[('Images','*.png *.gif *.jpg *.jpeg *.bmp'),('All files','*.*')])
+        if path:
+            widget.delete(0,'end'); widget.insert(0,path)
+
+    def inventory_add(self): self._inventory_values_dialog()
+
+    def inventory_edit(self):
+        selection=self.inventory_tree.selection()
+        if not selection:
+            messagebox.showinfo('Select an item','Choose an inventory item first.'); return
+        item=self.store.inventory.get(int(selection[0]))
+        if item: self._inventory_values_dialog(dict(item))
+
+    def inventory_delete(self):
+        selection=self.inventory_tree.selection()
+        if not selection:
+            messagebox.showinfo('Select an item','Choose an inventory item first.'); return
+        if messagebox.askyesno('Delete inventory item','Delete this inventory record? This cannot be undone.'):
+            self.store.inventory.delete(int(selection[0])); self.refresh_inventory()
     def build_comps(self):
         top=tk.Frame(self.comps_tab,bg=COLORS['bg']); top.pack(fill='x',padx=16,pady=16); self.label(top,'Sold comparable sales',bg=COLORS['bg'],font=('Segoe UI Semibold',16)).pack(side='left'); self.comp_product=ttk.Combobox(top,state='readonly',width=34); self.comp_product.pack(side='left',padx=18); self.comp_product.bind('<<ComboboxSelected>>',lambda e:self.refresh_comps()); self.btn(top,'＋ Add sold comp',self.add_comp_dialog,True).pack(side='right'); self.btn(top,'Import CSV',self.import_comps).pack(side='right',padx=8); self.btn(top,'Delete comp',self.delete_comp).pack(side='right',padx=8)
         note=tk.Frame(self.comps_tab,bg=COLORS['panel'],padx=12,pady=10); note.pack(fill='x',padx=16,pady=(0,10)); self.comp_summary=self.label(note,'Select a product to inspect its dated sales evidence.',bg=COLORS['panel'],fg=COLORS['muted']); self.comp_summary.pack(anchor='w')
@@ -336,7 +482,7 @@ class FlipStation(tk.Tk):
         self.btn(top,'Remove selected feed',self.remove_feed).pack(side='right',padx=8)
         self.btn(top,'Scan feeds now',self.scan_feeds).pack(side='right',padx=8)
         note=tk.Frame(self.scanner_tab,bg=COLORS['panel'],padx=12,pady=10); note.pack(fill='x',padx=16,pady=(0,10))
-        self.label(note,'Low-resource feed monitoring: only scans sources you add. RSS/Atom feeds are discovery signals, not proof of stock or a guaranteed deal. Open the source and verify price, availability, product match and retailer terms before buying.',bg=COLORS['panel'],fg=COLORS['muted'],wraplength=1000,justify='left').pack(anchor='w')
+        self.label(note,'Low-resource feed monitoring: only scans sources you add. RSS/Atom entries are discovery leads, not sold evidence or scored opportunities until linked to a product, acquisition cost, and qualifying completed sales. Verify price, availability, exact match, and retailer terms before buying.',bg=COLORS['panel'],fg=COLORS['muted'],wraplength=1000,justify='left').pack(anchor='w')
         self.label(self.scanner_tab,'Configured sources',bg=COLORS['bg'],font=('Segoe UI Semibold',11)).pack(anchor='w',padx=16,pady=(2,5))
         self.feed_tree=ttk.Treeview(self.scanner_tab,columns=('name','url','added'),show='headings',height=4)
         for c,w in [('name',180),('url',650),('added',150)]: self.feed_tree.heading(c,text=c.title()); self.feed_tree.column(c,width=w,anchor='w')
@@ -608,13 +754,27 @@ class FlipStation(tk.Tk):
     def ebay_test_button_state(self,text):
         self.market_status.config(text=text) if hasattr(self,'market_status') else None
 
-    def get_metrics(self,p):
-        return calculate_metrics(dict(p), [dict(c) for c in self.store.comps(p['id'])])
-    def refresh_all(self): self.refresh_products(); self.refresh_comps(); self.refresh_dashboard(); self.refresh_scanner()
+    def get_metrics(self,p,comps=None):
+        return calculate_metrics(dict(p), comps if comps is not None else [dict(c) for c in self.store.comps(p['id'])])
+    def get_deal_score(self,p,comps=None):
+        comps=comps if comps is not None else [dict(c) for c in self.store.comps(p['id'])]
+        return score_deal(p['buy_price'],comps,fee_pct=p['fee_pct'],fee_fixed=p['fee_fixed'],shipping_cost=p['outbound_shipping'],condition=p['condition'],min_comps=p['min_comps'],max_comp_age=p['max_comp_age'])
+    def show_selected_score(self):
+        self.on_product_select()
+        p=self.store.product(self.selected_id) if self.selected_id else None
+        if not p:
+            messagebox.showinfo('Select a product','Choose a watched product first.'); return
+        result=self.get_deal_score(p)
+        score=f"{result['score']}/100" if result['score'] is not None else 'Not scored'
+        maxima={'net_profit':25,'roi':15,'comparable_count':15,'recency':10,'price_consistency':15,'recent_sales':10,'evidence_quality':10}
+        labels={'net_profit':'Expected net profit','roi':'ROI','comparable_count':'Comparable count','recency':'Sale recency','price_consistency':'Price consistency','recent_sales':'Recent sold demand','evidence_quality':'Evidence quality'}
+        breakdown='\n'.join(f"• {labels[key]}: {points}/{maxima[key]}" for key,points in result['components'].items()) or 'No score components: sold evidence is insufficient.'
+        messagebox.showinfo(f"Deal score — {p['name']}",f"{result['classification']}  •  {score}\n\nScore breakdown\n{breakdown}\n\nEvidence\n"+'\n'.join(f"• {reason}" for reason in result['reasons']))
+    def refresh_all(self): self.refresh_products(); self.refresh_comps(); self.refresh_dashboard(); self.refresh_scanner(); self.refresh_inventory()
     def refresh_products(self):
         for x in self.prod_tree.get_children(): self.prod_tree.delete(x)
         for p in self.store.products():
-            m=self.get_metrics(p); self.prod_tree.insert('', 'end', iid=str(p['id']), values=(p['name'],p['retailer'] or '—',f"${p['buy_price']:.2f}",f"${m['conservative']:.2f}" if m['n'] else '—',f"${m['profit']:.2f}" if m['profit'] is not None else '—',f"{m['roi']:.1f}%" if m['roi'] is not None else '—',m['n'],m['decision']),tags=('eligible' if m['decision']=='Eligible for review' else 'blocked',))
+            comps=[dict(c) for c in self.store.comps(p['id'])]; m=self.get_metrics(p,comps); score=self.get_deal_score(p,comps); opportunity=score['classification']; shown_score=f"{score['score']}" if score['score'] is not None else '—'; tag='strong' if opportunity=='Strong opportunity' else ('eligible' if m['decision']=='Eligible for review' else 'blocked'); self.prod_tree.insert('', 'end', iid=str(p['id']), values=(p['name'],p['retailer'] or '—',f"${p['buy_price']:.2f}",f"${m['conservative']:.2f}" if m['n'] else '—',f"${m['profit']:.2f}" if m['profit'] is not None else '—',f"{m['roi']:.1f}%" if m['roi'] is not None else '—',m['n'],m['decision'],shown_score,opportunity),tags=(tag,))
         names=[f"{p['id']} | {p['name']}" for p in self.store.products()]; self.comp_product['values']=names
         if names and not self.comp_product.get(): self.comp_product.current(0)
     def refresh_comps(self):
@@ -625,7 +785,7 @@ class FlipStation(tk.Tk):
         self.comp_summary.config(text=f"{p['name']}  •  {m['n']} / {total_comps} sales included  •  Median ${m['median']:.2f}  •  Conservative estimate ${m['conservative']:.2f}  •  Estimated net ${m['profit']:.2f}  •  {m['confidence']}" if m['n'] else f"{p['name']}  •  No qualifying comps yet ({total_comps} stored; excluded records are labeled below).")
         for c in self.store.comps(pid):
             from resale_math import comparable_status
-            status=comparable_status(dict(c),int(p['max_comp_age']))
+            status=comparable_status(dict(c),int(p['max_comp_age']),product_condition=p['condition'])
             self.comp_tree.insert('', 'end',iid=str(c['id']),values=(c['sold_date'],c['marketplace'],f"${c['sold_price']:.2f}",f"${c['buyer_shipping']:.2f}",c['condition'] or 'Unknown','Exact' if c['exact_match'] else 'Review',status,c['url'] or ''),tags=('included' if status=='Included' else 'excluded',))
     def refresh_dashboard(self):
         ps=self.store.products(); eligible=0; total=0; vals=[]
@@ -639,13 +799,13 @@ class FlipStation(tk.Tk):
         for x in self.eligible.get_children(): self.eligible.delete(x)
         for p,m in vals: self.eligible.insert('','end',values=(p['name'],f"${m['profit']:.2f}",f"{m['roi']:.1f}%",m['n'],m['decision']),tags=('eligible',))
     def product_dialog(self,p=None):
-        win=tk.Toplevel(self); win.title('Edit product' if p else 'Add product'); win.configure(bg=COLORS['bg']); win.geometry('570x650'); win.transient(self); win.grab_set(); fields=[('Product name','name',''),('SKU / UPC','sku',''),('Category','category',''),('Retailer','retailer',''),('Product URL','url',''),('Purchase price ($)','buy_price','0'),('Quantity','quantity','1'),('Marketplace fee (%)','fee_pct','13.25'),('Fixed fees ($)','fee_fixed','0'),('Outbound shipping ($)','outbound_shipping','0'),('Minimum net profit ($)','min_profit',self.store.setting('min_profit')),('Minimum ROI (%)','min_roi',self.store.setting('min_roi')),('Minimum exact comps','min_comps',self.store.setting('min_comps')),('Maximum comp age (days)','max_comp_age',self.store.setting('max_comp_age'))]; entries={}; wrap=tk.Frame(win,bg=COLORS['bg'],padx=22,pady=18); wrap.pack(fill='both',expand=True); self.label(wrap,'Product details',bg=COLORS['bg'],font=('Segoe UI Semibold',15)).pack(anchor='w',pady=(0,12)); grid=tk.Frame(wrap,bg=COLORS['bg']); grid.pack(fill='both',expand=True)
+        win=tk.Toplevel(self); win.title('Edit product' if p else 'Add product'); win.configure(bg=COLORS['bg']); win.geometry('570x690'); win.transient(self); win.grab_set(); fields=[('Product name','name',''),('SKU / UPC','sku',''),('Category','category',''),('Retailer','retailer',''),('Product URL','url',''),('Purchase price ($)','buy_price','0'),('Quantity','quantity','1'),('Marketplace fee (%)','fee_pct','13.25'),('Fixed fees ($)','fee_fixed','0'),('Outbound shipping ($)','outbound_shipping','0'),('Minimum net profit ($)','min_profit',self.store.setting('min_profit')),('Minimum ROI (%)','min_roi',self.store.setting('min_roi')),('Minimum exact comps','min_comps',self.store.setting('min_comps')),('Maximum comp age (days)','max_comp_age',self.store.setting('max_comp_age')),('Condition / variation','condition','')]; entries={}; wrap=tk.Frame(win,bg=COLORS['bg'],padx=22,pady=18); wrap.pack(fill='both',expand=True); self.label(wrap,'Product details',bg=COLORS['bg'],font=('Segoe UI Semibold',15)).pack(anchor='w',pady=(0,12)); grid=tk.Frame(wrap,bg=COLORS['bg']); grid.pack(fill='both',expand=True)
         for i,(lab,key,default) in enumerate(fields):
             self.label(grid,lab,bg=COLORS['bg']).grid(row=i,column=0,sticky='w',pady=5,padx=(0,14)); val=p[key] if p else default; e=self.entry(grid,val,36); e.grid(row=i,column=1,sticky='ew',pady=5); entries[key]=e
         grid.columnconfigure(1,weight=1)
         def save():
             try:
-                vals=[entries[k].get().strip() for k in ['name','sku','category','retailer','url']]+[float(entries[k].get() or 0) for k in ['buy_price']]+[int(entries['quantity'].get() or 1)]+[float(entries[k].get() or 0) for k in ['fee_pct','fee_fixed','outbound_shipping','min_profit','min_roi']]+[int(entries[k].get() or 0) for k in ['min_comps','max_comp_age']]
+                vals=[entries[k].get().strip() for k in ['name','sku','category','retailer','url']]+[float(entries[k].get() or 0) for k in ['buy_price']]+[int(entries['quantity'].get() or 1)]+[float(entries[k].get() or 0) for k in ['fee_pct','fee_fixed','outbound_shipping','min_profit','min_roi']]+[int(entries[k].get() or 0) for k in ['min_comps','max_comp_age']]+[entries['condition'].get().strip()]
                 if not vals[0]: raise ValueError('Product name is required.')
                 if vals[4] and (urlparse(vals[4]).scheme not in ('http','https') or not urlparse(vals[4]).netloc): raise ValueError('Product URL must be a valid http or https link.')
                 if not all(math.isfinite(float(x)) for x in vals[5:12]): raise ValueError('Numeric product values must be finite numbers.')

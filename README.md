@@ -2,6 +2,17 @@
 
 A lightweight, local-first Windows desktop reseller research application. This release includes a simplified FlipStation monogram icon for the app window, in-app header and Windows desktop shortcut, alongside the existing resale research features. It uses Python's standard library only.
 
+## Current development (unreleased)
+
+The published baseline remains v0.8.1. The current development branch adds a persistent command-center sidebar, a separate inventory ledger for actual sales and realized profit, and an evidence-gated deal score for watched products. These changes are not a published release yet.
+
+- Inventory records track purchase and acquisition costs, listing details, actual selling fees, shipping, other transaction costs, sale date, realized net profit, and ROI.
+- Deal scores use qualifying completed sales only. The conservative estimate is the nearest-rank 25th percentile; active asking prices never count as sold evidence.
+- Watched products can store a condition or variation. Scoring excludes sold records with an incompatible or unknown condition when the watched product condition is specified.
+- Profit estimates and comparable evidence labels use the same condition check.
+- Feed discoveries stay labeled as leads until there is a product, acquisition cost, and qualifying sold evidence to evaluate.
+- The update button and installed version remain visible in the persistent application toolbar.
+
 ## Run on Windows
 
 1. Install Python 3.10+ from https://www.python.org/downloads/windows/ and enable **Add Python to PATH**.

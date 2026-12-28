@@ -32,11 +32,47 @@ class StoreTests(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    def test_existing_products_table_migrates_condition_without_losing_rows(self):
+        fd, path = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
+        try:
+            db = sqlite3.connect(path)
+            db.execute('''CREATE TABLE products(
+                id INTEGER PRIMARY KEY,name TEXT NOT NULL,sku TEXT,category TEXT,retailer TEXT,url TEXT,
+                buy_price REAL NOT NULL DEFAULT 0,quantity INTEGER NOT NULL DEFAULT 1,
+                fee_pct REAL NOT NULL DEFAULT 13.25,fee_fixed REAL NOT NULL DEFAULT 0,
+                outbound_shipping REAL NOT NULL DEFAULT 0,min_profit REAL NOT NULL DEFAULT 25,
+                min_roi REAL NOT NULL DEFAULT 20,min_comps INTEGER NOT NULL DEFAULT 5,
+                max_comp_age INTEGER NOT NULL DEFAULT 30,created_at TEXT NOT NULL)''')
+            db.execute("INSERT INTO products(name,created_at) VALUES('Legacy product','2026-01-01')")
+            db.commit(); db.close()
+            migrated = Store(path)
+            try:
+                product = migrated.product(1)
+                self.assertEqual(product['name'], 'Legacy product')
+                self.assertEqual(product['condition'], '')
+                migrated.add_product(('New product','','','','',10,1,13.25,0,0,25,20,5,30,'Sealed'))
+                self.assertEqual(migrated.products()[0]['condition'], 'Sealed')
+            finally:
+                migrated.db.close()
+        finally:
+            os.unlink(path)
+
     def test_duplicate_comparable_is_not_inserted_twice(self):
         row=(self.pid,'2026-12-20','eBay',100,5,'New',1,'https://example.com/sale')
         self.assertTrue(self.store.add_comp(row))
         self.assertFalse(self.store.add_comp(row))
         self.assertEqual(len(self.store.comps(self.pid)),1)
+
+    def test_condition_and_exact_match_are_part_of_comparable_identity(self):
+        new_sale=(self.pid,'2026-12-20','eBay',100,5,'New',1,'')
+        used_sale=(self.pid,'2026-12-20','eBay',100,5,'Used - Good',1,'')
+        review_sale=(self.pid,'2026-12-20','eBay',100,5,'New',0,'')
+        self.assertTrue(self.store.add_comp(new_sale))
+        self.assertFalse(self.store.add_comp(new_sale))
+        self.assertTrue(self.store.add_comp(used_sale))
+        self.assertTrue(self.store.add_comp(review_sale))
+        self.assertEqual(len(self.store.comps(self.pid)),3)
 
     def test_batch_import_skips_existing_and_internal_duplicates(self):
         row=(self.pid,'2026-12-20','eBay',100,5,'New',1,'https://example.com/sale')

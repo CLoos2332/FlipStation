@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased development
+
+- Recovered the complete v0.8.1 application source, assets, and tests onto a SHA-256-compatible development branch; added the reconstructed `docs/UI_DESIGN_SPEC.md`.
+- Replaced the top tab strip with persistent left navigation for Overview, Products, Sold Comparables, Market Research, Deal Scanner, Inventory, and Settings. Kept Check for Updates and the installed version visible above every page.
+- Added a separate SQLite inventory ledger with acquisition, listing, and actual sale values; realized net and ROI use recorded transaction amounts only.
+- Added a backward-compatible product-condition column and included condition/variation in sold-comparable matching and duplicate identity.
+- Applied condition matching consistently to estimated profitability, comparable evidence statuses, and deal scores; mismatched or unknown conditions are excluded when product condition is known.
+- Added product search, status filtering, sorting, editing, deletion, and an optional product image path in Inventory.
+- Added an explainable 100-point deal score for watched products using only exact, condition-compatible, recent completed sales, conservative resale value, fees, shipping, expected net, ROI, recency, price spread, and 30-day sales count.
+- Hardened update archive checks to require the new inventory and deal scoring modules.
+- Updated the existing Windows Desktop shortcut in place to the recovered app and multi-resolution F/S monogram icon; verified its target, arguments, working directory, icon path, and single-shortcut count on Windows.
+- Added regression coverage for inventory persistence and sale calculations, scoring exclusions and breakdown inputs, comparable identity, package module requirements, and current-tree package validation.
+
 ## v0.8.1
 - Rebuilt the approved simplified FlipStation monogram into a verified multi-resolution Windows ICO (16–256 px).
 - Added a dedicated PowerShell shortcut refresh helper with explicit application, Python runtime and icon paths.

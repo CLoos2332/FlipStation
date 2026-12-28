@@ -2,6 +2,36 @@
 from datetime import date, timedelta
 from statistics import median
 import math
+import re
+
+
+def condition_group(value):
+    """Normalize common marketplace condition labels for conservative matching."""
+    text = re.sub(r'[^a-z0-9]+', ' ', str(value or '').casefold()).strip()
+    if not text:
+        return None
+    if 'part' in text or 'repair' in text:
+        return 'parts'
+    if 'open box' in text:
+        return 'open box'
+    if 'refurb' in text:
+        return 'refurbished'
+    if 'new' in text or 'sealed' in text:
+        return 'new'
+    if 'like new' in text:
+        return 'used like new'
+    for quality in ('excellent', 'very good', 'good', 'acceptable', 'fair', 'poor'):
+        if quality in text:
+            return 'used ' + quality
+    if 'used' in text:
+        return 'used'
+    return text
+
+
+def condition_matches(product_condition, comp_condition):
+    expected = condition_group(product_condition)
+    actual = condition_group(comp_condition)
+    return not expected or (actual == expected and actual != 'parts')
 
 
 def calculate_metrics(product, comps, today=None):
@@ -23,6 +53,7 @@ def calculate_metrics(product, comps, today=None):
         return {'n': 0, 'median': 0.0, 'conservative': 0.0, 'profit': None,
                 'roi': None, 'decision': 'Invalid product rules', 'confidence': 'None'}
     cutoff = today - timedelta(days=age_days)
+    expected_condition = product.get('condition', '')
     valid = []
     for comp in comps:
         try:
@@ -33,7 +64,8 @@ def calculate_metrics(product, comps, today=None):
             continue
         if (bool(comp['exact_match']) and cutoff <= sold <= today
                 and math.isfinite(sold_price) and math.isfinite(shipping)
-                and sold_price >= 0 and shipping >= 0):
+                and sold_price >= 0 and shipping >= 0
+                and condition_matches(expected_condition, comp.get('condition'))):
             valid.append((sold, sold_price + shipping))
 
     prices = sorted(price for _, price in valid)
@@ -60,7 +92,7 @@ def calculate_metrics(product, comps, today=None):
             'profit': profit, 'roi': roi, 'decision': decision, 'confidence': confidence}
 
 
-def comparable_status(comp, max_age_days, today=None):
+def comparable_status(comp, max_age_days, today=None, product_condition=None):
     """Explain whether a stored sale is eligible for the current estimate."""
     today = today or date.today()
     try:
@@ -80,4 +112,6 @@ def comparable_status(comp, max_age_days, today=None):
         return 'Invalid price'
     if not bool(comp.get('exact_match')):
         return 'Not exact match'
+    if product_condition and not condition_matches(product_condition, comp.get('condition')):
+        return 'Condition mismatch' if comp.get('condition') else 'Condition unknown'
     return 'Included'

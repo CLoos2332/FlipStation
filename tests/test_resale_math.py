@@ -67,6 +67,19 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(comparable_status(dict(base, sold_date='2026-11-01'), 30, today=date(2026,12,27)), 'Too old')
         self.assertEqual(comparable_status(dict(base, sold_date='2026-12-28'), 30, today=date(2026,12,27)), 'Future date')
 
+    def test_condition_matching_excludes_unknown_and_different_conditions(self):
+        product = dict(PRODUCT, condition='New', min_comps=1)
+        comps = [
+            {'sold_date':'2026-12-20','sold_price':120,'buyer_shipping':0,'exact_match':1,'condition':'New with tags'},
+            {'sold_date':'2026-12-21','sold_price':500,'buyer_shipping':0,'exact_match':1,'condition':'Used - Good'},
+            {'sold_date':'2026-12-22','sold_price':600,'buyer_shipping':0,'exact_match':1,'condition':''},
+        ]
+        result = calculate_metrics(product, comps, today=date(2026,12,27))
+        self.assertEqual(result['n'], 1)
+        self.assertEqual(result['conservative'], 120)
+        self.assertEqual(comparable_status(comps[1], 30, today=date(2026,12,27), product_condition='New'), 'Condition mismatch')
+        self.assertEqual(comparable_status(comps[2], 30, today=date(2026,12,27), product_condition='New'), 'Condition unknown')
+
     def test_invalid_comparable_price_is_explained(self):
         base = {'sold_date':'2026-12-20','sold_price':float('inf'),'buyer_shipping':0,'exact_match':1}
         self.assertEqual(comparable_status(base, 30, today=date(2026,12,27)), 'Invalid price')

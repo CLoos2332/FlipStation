@@ -28,6 +28,8 @@ class UpdaterVersionTests(unittest.TestCase):
                 zf.writestr('FlipStation/version.py', 'VERSION=\"0.7.0\"')
                 zf.writestr('FlipStation/Run_FlipStation.bat', '@echo off')
                 zf.writestr('FlipStation/update_helper.py', '# helper')
+                zf.writestr('FlipStation/inventory.py', '# inventory')
+                zf.writestr('FlipStation/deal_scoring.py', '# scores')
             staged = safe_extract(archive, Path(td) / 'stage', '0.7.0')
             self.assertEqual(staged.name, 'FlipStation')
             self.assertTrue((staged / 'flipstation.py').exists())
@@ -41,6 +43,30 @@ class UpdaterVersionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 safe_extract(archive, Path(td) / 'stage')
 
+    def test_archive_requires_inventory_and_scoring_modules(self):
+        with tempfile.TemporaryDirectory() as td:
+            archive = Path(td) / 'incomplete.zip'
+            with zipfile.ZipFile(archive, 'w') as zf:
+                zf.writestr('FlipStation/flipstation.py', '# app')
+                zf.writestr('FlipStation/version.py', 'VERSION="0.9.0"')
+                zf.writestr('FlipStation/Run_FlipStation.bat', '@echo off')
+                zf.writestr('FlipStation/update_helper.py', '# helper')
+            with self.assertRaisesRegex(RuntimeError, 'missing required'):
+                safe_extract(archive, Path(td) / 'stage')
+
+    def test_current_application_tree_passes_package_validation(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as td:
+            archive = Path(td) / 'FlipStation-current.zip'
+            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
+                for path in root.rglob('*'):
+                    if not path.is_file() or '.git' in path.parts or '__pycache__' in path.parts:
+                        continue
+                    zf.write(path, Path('FlipStation') / path.relative_to(root))
+            staged = safe_extract(archive, Path(td) / 'stage', VERSION)
+            self.assertTrue((staged / 'inventory.py').is_file())
+            self.assertTrue((staged / 'deal_scoring.py').is_file())
+
 
     def test_archive_version_must_match_release_tag(self):
         with tempfile.TemporaryDirectory() as td:
@@ -50,6 +76,8 @@ class UpdaterVersionTests(unittest.TestCase):
                 zf.writestr('FlipStation/version.py', 'VERSION=\"0.9.0\"')
                 zf.writestr('FlipStation/Run_FlipStation.bat', '@echo off')
                 zf.writestr('FlipStation/update_helper.py', '# helper')
+                zf.writestr('FlipStation/inventory.py', '# inventory')
+                zf.writestr('FlipStation/deal_scoring.py', '# scores')
             with self.assertRaisesRegex(RuntimeError, 'Release tag says'):
                 safe_extract(archive, Path(td) / 'stage', '0.7.0')
 
@@ -84,6 +112,8 @@ class UpdaterVersionTests(unittest.TestCase):
                 zf.writestr('FlipStation/version.py', 'VERSION="0.7.1"')
                 zf.writestr('FlipStation/Run_FlipStation.bat', '@echo off')
                 zf.writestr('FlipStation/update_helper.py', '# helper')
+                zf.writestr('FlipStation/inventory.py', '# inventory')
+                zf.writestr('FlipStation/deal_scoring.py', '# scores')
             staged = safe_extract(archive, Path(td) / 'stage', '0.7.1')
             self.assertTrue((staged / 'assets').is_dir())
 

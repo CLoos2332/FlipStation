@@ -70,6 +70,14 @@ class CacheClearTests(unittest.TestCase):
         self.assertTrue(hidden.exists())
         self.assertEqual(result['removed_count'], 0)
 
+    def test_new_business_modules_are_protected_from_cache_clear(self):
+        inventory = self.write(self.app / 'inventory.py', b'inventory records')
+        scoring = self.write(self.app / 'deal_scoring.py', b'deal score logic')
+        result = clear_cache(self.app, self.data)
+        self.assertTrue(inventory.exists())
+        self.assertTrue(scoring.exists())
+        self.assertEqual(result['removed_count'], 0)
+
     def test_backup_and_old_version_folders_are_never_touched(self):
         backup = self.write(self.app / 'FlipStation-backups' / 'old.bin', b'backup')
         old = self.write(self.app / 'FlipStation_v0.7.1' / 'old.bin', b'old build')
