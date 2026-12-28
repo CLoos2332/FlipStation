@@ -1,0 +1,83 @@
+"""Deterministic conservative resale calculations used by FlipStation."""
+from datetime import date, timedelta
+from statistics import median
+import math
+
+
+def calculate_metrics(product, comps, today=None):
+    today = today or date.today()
+    try:
+        age_days = max(1, int(product['max_comp_age']))
+        buy = float(product['buy_price'])
+        fee_pct = float(product['fee_pct'])
+        fee_fixed = float(product['fee_fixed'])
+        outbound_shipping = float(product['outbound_shipping'])
+        min_profit = float(product['min_profit'])
+        min_roi = float(product['min_roi'])
+        min_comps = max(1, int(product['min_comps']))
+        if not all(math.isfinite(x) for x in (buy, fee_pct, fee_fixed, outbound_shipping, min_profit, min_roi)):
+            raise ValueError('Non-finite product rule')
+        if buy < 0 or not 0 <= fee_pct <= 100 or min(x for x in (fee_fixed, outbound_shipping, min_profit, min_roi)) < 0:
+            raise ValueError('Invalid product rule')
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return {'n': 0, 'median': 0.0, 'conservative': 0.0, 'profit': None,
+                'roi': None, 'decision': 'Invalid product rules', 'confidence': 'None'}
+    cutoff = today - timedelta(days=age_days)
+    valid = []
+    for comp in comps:
+        try:
+            sold = date.fromisoformat(comp['sold_date'])
+            sold_price = float(comp['sold_price'])
+            shipping = float(comp.get('buyer_shipping', 0) or 0)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+        if (bool(comp['exact_match']) and cutoff <= sold <= today
+                and math.isfinite(sold_price) and math.isfinite(shipping)
+                and sold_price >= 0 and shipping >= 0):
+            valid.append((sold, sold_price + shipping))
+
+    prices = sorted(price for _, price in valid)
+    if not prices:
+        return {'n': 0, 'median': 0.0, 'conservative': 0.0, 'profit': None,
+                'roi': None, 'decision': 'Need comps', 'confidence': 'None'}
+
+    # Nearest-rank 25th percentile is intentionally conservative for small samples.
+    conservative = prices[max(0, math.ceil(0.25 * len(prices)) - 1)]
+    fee = conservative * fee_pct / 100 + fee_fixed
+    landed_cost = buy + fee + outbound_shipping
+    profit = conservative - landed_cost
+    roi = (profit / buy * 100) if buy > 0 else 0.0
+    enough = len(valid) >= min_comps
+    passed = enough and profit >= min_profit and roi >= min_roi
+    if len(valid) >= 20:
+        confidence = 'Higher sample'
+    elif len(valid) >= 8:
+        confidence = 'Moderate sample'
+    else:
+        confidence = 'Limited sample'
+    decision = 'Eligible for review' if passed else ('Insufficient comps' if not enough else 'Below profit rules')
+    return {'n': len(valid), 'median': median(prices), 'conservative': conservative,
+            'profit': profit, 'roi': roi, 'decision': decision, 'confidence': confidence}
+
+
+def comparable_status(comp, max_age_days, today=None):
+    """Explain whether a stored sale is eligible for the current estimate."""
+    today = today or date.today()
+    try:
+        sold = date.fromisoformat(str(comp['sold_date']))
+    except (ValueError, TypeError, KeyError):
+        return 'Invalid date'
+    if sold > today:
+        return 'Future date'
+    if sold < today - timedelta(days=max(1, int(max_age_days))):
+        return 'Too old'
+    try:
+        price = float(comp['sold_price'])
+        shipping = float(comp.get('buyer_shipping', 0) or 0)
+        if not math.isfinite(price) or not math.isfinite(shipping) or price < 0 or shipping < 0:
+            return 'Invalid price'
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return 'Invalid price'
+    if not bool(comp.get('exact_match')):
+        return 'Not exact match'
+    return 'Included'
