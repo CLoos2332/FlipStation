@@ -51,8 +51,8 @@
 
 ### Remaining limitations
 
-- The release-automation workflow workaround and outlier refinements are prepared locally; the corrected GitHub Actions run has not yet been observed.
-- The scaling run simulated Tk scaling values; native Windows system display settings were not changed. A visual UI review remains to be performed.
+- The release-automation workflow workaround and outlier refinements are committed and pushed; GitHub Actions run 52256029404 passed both Linux and Windows gates.
+- The scaling run simulated Tk scaling values; native Windows system display settings were not changed. The application remains Tkinter-based, so the reconstructed design specification is not yet fully realized as the requested premium structural redesign. A visual UI review remains to be performed.
 - Deal scoring applies to watched products with saved sold comps. RSS feed leads are not automatically matched to products and remain unscored.
 - There is no completed-sale API integration. Sold evidence is still manual or CSV imported.
 - The first GitHub Actions attempt showed that `actions/checkout` cannot fetch this repository's SHA-256 commit ID. The workflow now downloads the exact GitHub archive instead; the corrected run still needs to be observed on GitHub.
