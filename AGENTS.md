@@ -22,9 +22,41 @@ Treat FlipStation as a production-minded Windows resale research workstation. Wo
 - Do not claim desktop icon repair works unless Windows shortcut target and icon path are actually verified on Windows. Use a stable, versioned icon asset path when needed and avoid duplicate shortcuts.
 - Keep eBay asking prices distinct from completed-sale evidence. Never invent sold comps, shipping, currency conversion, stock, or profitability.
 - AutoBuy remains review-only unless a separately approved, compliant checkout integration is implemented.
-- Keep the app lightweight: bounded background work, no unnecessary polling, and graceful shutdown. Ask for PC specs before tuning machine-specific resource limits.
+- Keep the app lightweight: bounded background work, no unnecessary polling, and graceful shutdown.
 - Maintain the approved visual direction: premium gaming command center, balanced cards and useful charts, balanced blue/green/violet palette. A real layout/interaction redesign is expected when UI work is scheduled; recoloring the old layout is not sufficient.
 - Local-first by default. Do not commit secrets, credentials, local databases, customer data, or personal files.
+
+## Adaptive hardware protection — mandatory
+The user's PC is an AMD Ryzen 7 7800X3D (8 cores / 16 threads), 32 GB RAM, NVIDIA RTX 4070 SUPER, SSD/NVMe. The user wants FlipStation to use somewhat more resources when the PC is otherwise idle, then automatically return to a conservative profile when a game or other demanding foreground workload starts. Gaming and video/streaming responsiveness take priority over scan speed.
+
+Implement two cooperative profiles, with conservative defaults and hysteresis:
+
+### Normal / idle-PC profile
+Use only when no demanding foreground application is detected and system load/headroom is healthy:
+- Target average CPU use attributable to FlipStation background work: up to 8% of total system CPU; do not treat this as a guaranteed hard cap.
+- Limit background work to at most 2 worker threads, with bounded queues.
+- Target FlipStation process memory below 1.5 GB; warn and throttle at 1.5 GB, pause nonessential jobs at 2 GB, and recover gracefully.
+- At most 3 simultaneous network requests, with explicit timeouts, rate limits, and backoff.
+- No dedicated GPU processing for ordinary research/scanning.
+
+### Gaming / high-load profile
+Switch promptly when a recognized game/full-screen 3D application or high system load is detected:
+- Target average CPU use attributable to background work below 3% of total system CPU.
+- Limit background processing to one worker and pause CPU-heavy scans, indexing, bulk imports and nonessential maintenance.
+- Target process memory below 1 GB; at 1.25 GB throttle, and at 1.5 GB pause nonessential work and release reclaimable memory.
+- At most 2 simultaneous network requests.
+- Continue only lightweight essential operations; never interrupt or terminate other applications.
+
+### Detection and safe transitions
+- Use conservative, privacy-respecting local process/system-load signals; do not upload process lists or application usage.
+- Do not rely solely on a brittle hard-coded game-name list. Combine configurable known-game detection, foreground/full-screen process hints, and system CPU/memory pressure.
+- Provide a user-visible status showing the active profile and why it was selected, plus a manual conservative override.
+- Use hysteresis and minimum dwell times to avoid rapid profile oscillation. Switch to gaming/high-load mode quickly; return to normal only after sustained low load and no demanding foreground app.
+- Never change Windows global power plans, game settings, process priorities of other applications, or kill/suspend other applications.
+- Run FlipStation's own background process at below-normal priority where appropriate, without degrading interactive UI responsiveness.
+- If detection is unavailable or uncertain, choose the conservative gaming/high-load profile.
+- No permanent background service or elevated administrator requirement solely for profile detection.
+- Make thresholds configurable but provide safe defaults. Do not claim hard CPU/RAM enforcement when only cooperative scheduling and throttling exist.
 
 ## Release and updater safety
 - Never publish a release from an untested or unreviewed build.
