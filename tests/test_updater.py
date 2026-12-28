@@ -30,6 +30,7 @@ class UpdaterVersionTests(unittest.TestCase):
                 zf.writestr('FlipStation/update_helper.py', '# helper')
                 zf.writestr('FlipStation/inventory.py', '# inventory')
                 zf.writestr('FlipStation/deal_scoring.py', '# scores')
+                zf.writestr('FlipStation/feed_matching.py', '# feed matcher')
             staged = safe_extract(archive, Path(td) / 'stage', '0.7.0')
             self.assertEqual(staged.name, 'FlipStation')
             self.assertTrue((staged / 'flipstation.py').exists())
@@ -66,6 +67,7 @@ class UpdaterVersionTests(unittest.TestCase):
             staged = safe_extract(archive, Path(td) / 'stage', VERSION)
             self.assertTrue((staged / 'inventory.py').is_file())
             self.assertTrue((staged / 'deal_scoring.py').is_file())
+            self.assertTrue((staged / 'feed_matching.py').is_file())
 
 
     def test_archive_version_must_match_release_tag(self):
@@ -78,6 +80,7 @@ class UpdaterVersionTests(unittest.TestCase):
                 zf.writestr('FlipStation/update_helper.py', '# helper')
                 zf.writestr('FlipStation/inventory.py', '# inventory')
                 zf.writestr('FlipStation/deal_scoring.py', '# scores')
+                zf.writestr('FlipStation/feed_matching.py', '# feed matcher')
             with self.assertRaisesRegex(RuntimeError, 'Release tag says'):
                 safe_extract(archive, Path(td) / 'stage', '0.7.0')
 
@@ -114,6 +117,7 @@ class UpdaterVersionTests(unittest.TestCase):
                 zf.writestr('FlipStation/update_helper.py', '# helper')
                 zf.writestr('FlipStation/inventory.py', '# inventory')
                 zf.writestr('FlipStation/deal_scoring.py', '# scores')
+                zf.writestr('FlipStation/feed_matching.py', '# feed matcher')
             staged = safe_extract(archive, Path(td) / 'stage', '0.7.1')
             self.assertTrue((staged / 'assets').is_dir())
 
@@ -166,7 +170,7 @@ class UpdaterVersionTests(unittest.TestCase):
         self.assertIn('Installed build {BUILD_LABEL}', source)
         self.assertIn('self.after(1200,self.ensure_desktop_shortcut)', source)
         self.assertIn('shortcut_icon_version', source)
-        self.assertIn("'bg':'#142D55'", source)
+        self.assertIn("'bg':'#0B1220'", source)
 
 if __name__ == '__main__':
     unittest.main()

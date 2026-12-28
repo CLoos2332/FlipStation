@@ -2,6 +2,13 @@
 
 ## Unreleased development
 
+- Rebuilt the primary application shell around persistent section navigation, page-specific context, tighter navy/cobalt surfaces, accessible contrast, and consistent cyan actions while keeping Check for Updates and the installed version in a permanent toolbar.
+- Replaced the overview with stored-data KPI cards, a six-month qualifying sold-price trend, an all-status inventory pipeline, and an evidence-gated opportunity table with an honest empty state.
+- Added product search and opportunity classification filters; added a horizontal scroll control to the wider comparable evidence table.
+- Added normalized RSS product matching with identifier preference, configurable confidence, ambiguity detection, candidate evidence, manual correction, and cross-feed source-URL deduplication.
+- Added provisional lead scores only for matched products with a positive feed asking amount and qualifying sold evidence. The UI labels the asking amount as unverified and explains the fee, shipping, condition, and comparable inputs.
+- Added comparable source type and local entry/check timestamps for manual and CSV records; documented that eBay Marketplace Insights sold history is restricted and unavailable to new users, and clarified the confirmed-sale CSV workflow.
+- Expanded regression coverage to 71 passing tests, including feed matcher confidence, ambiguous candidates, manual match persistence, source URL duplicates, and comparable provenance.
 - Recovered the complete v0.8.1 application source, assets, and tests onto a SHA-256-compatible development branch; added the reconstructed `docs/UI_DESIGN_SPEC.md`.
 - Replaced the top tab strip with persistent left navigation for Overview, Products, Sold Comparables, Market Research, Deal Scanner, Inventory, and Settings. Kept Check for Updates and the installed version visible above every page.
 - Added a separate SQLite inventory ledger with acquisition, listing, and actual sale values; realized net and ROI use recorded transaction amounts only.

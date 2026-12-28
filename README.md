@@ -4,14 +4,16 @@ A lightweight, local-first Windows desktop reseller research application. This r
 
 ## Current development (unreleased)
 
-The published baseline remains v0.8.1. The current development branch adds a persistent command-center sidebar, a separate inventory ledger for actual sales and realized profit, and an evidence-gated deal score for watched products. These changes are not a published release yet.
+The published baseline remains v0.8.1. The current development branch adds a persistent command-center shell, a data-backed research dashboard, a separate inventory ledger for actual sales and realized profit, transparent deal scoring, and RSS-to-product matching. These changes are not a published release yet.
 
 - Inventory records track purchase and acquisition costs, listing details, actual selling fees, shipping, other transaction costs, sale date, realized net profit, and ROI.
 - Deal scores use qualifying completed sales only. The conservative estimate is the nearest-rank 25th percentile; active asking prices never count as sold evidence.
 - Watched products can store a condition or variation. Scoring excludes sold records with an incompatible or unknown condition when the watched product condition is specified.
 - Profit estimates and comparable evidence labels use the same condition check.
 - Four or more qualifying sold prices use a Tukey 1.5-IQR check; flagged outliers are identified and excluded from the displayed average and estimate.
-- Feed discoveries stay labeled as leads until there is a product, acquisition cost, and qualifying sold evidence to evaluate.
+- Feed discoveries are normalized and matched to saved products using identifiers, name overlap, configurable confidence, and ambiguity checks. Manual correction is available. A detected RSS asking amount can produce a clearly provisional score using the matched product's fees, shipping, condition, and qualifying sold comps; it is never treated as a confirmed checkout amount.
+- The Overview chart uses stored qualifying completed sales only; the inventory pipeline and realized net card use saved inventory transactions.
+- Comparable rows retain their source type and local entry/check timestamp. See [sold-data source limits and CSV workflow](docs/SOLD_DATA_SOURCES.md).
 - The update button and installed version remain visible in the persistent application toolbar.
 
 ## Run on Windows

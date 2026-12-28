@@ -1,5 +1,17 @@
 # Development progress
 
+## Premium interface and lead matching milestone
+
+### Implemented
+
+- Replaced the old welcome strip and static overview with page-specific shell headings, live persistent update/version controls, a real-data six-month sold-price trend, inventory pipeline, realized-net card, and scored-opportunity table.
+- Added product search and classification filters, and horizontal scrolling for the expanded comparable provenance table.
+- Added normalized RSS product matching with SKU preference, configurable confidence, ambiguity checks, candidate evidence, manual correction, and URL duplicate suppression across feeds.
+- Added provisional economics for a matched feed item only when a positive detected asking amount and qualifying product comparables exist. The amount remains labeled unverified.
+- Migrated comparable records to retain manual/CSV source type and local entry/check timestamp.
+- Documented the eBay completed-sales API boundary and a confirmed-sale CSV workflow in `docs/SOLD_DATA_SOURCES.md`.
+- Added 9 tests; the suite now has 71 passing tests.
+
 ## Recovery and core functionality milestone
 
 ### Completed
@@ -27,6 +39,7 @@
 - `tests/test_inventory.py`
 - `tests/test_deal_scoring.py`
 - `tests/test_store.py`
+- `tests/test_feed_matching.py`
 - `tests/test_maintenance.py`
 - `tests/test_updater.py`
 - `build_release.ps1`
@@ -36,27 +49,29 @@
 - `CHANGELOG.md`
 - `docs/DEVELOPMENT_PROGRESS.md`
 - `docs/DEVELOPMENT_RESOURCE_PROFILES.md`
+- `docs/SOLD_DATA_SOURCES.md`
+- `feed_matching.py`
 
 ### Verification performed
 
-- Full automated suite: 62 tests passed.
+- Full automated suite: 71 tests passed, preserving the existing 62 tests and adding nine checks for feed matching, ambiguity, deduplication, and comparable provenance.
 - Python compilation passed for the application and business modules.
 - `git diff --check` passed.
-- Native Windows Tk startup smoke passed with a temporary `LOCALAPPDATA` directory: seven navigation pages, Inventory controls, and the persistent update button were present. Tk scaling was simulated at 1.0, 1.25, and 1.5 in 1280×800, 1440×900, and 1600×1000 windows; the update control remained inside the workspace.
-- Current application tree passed the updater's package validation, including required inventory and scoring modules.
-- Windows package script produced a versioned ZIP plus checksum and notes. The ZIP root, SHA-256, safe extraction, and absence of database or progress files were verified. This was a local package check, not a release publication.
+- Native Windows screenshot inspection passed with a temporary `LOCALAPPDATA` directory: the redesigned Overview, persistent seven-page sidebar, empty-data chart state, installed version, and prominent update button rendered. One inventory pipeline clipping issue was found and tightened in source; the follow-up screenshot was interrupted by user input, so the post-fix visual is not marked reverified. Earlier Tk scaling simulations at 1.0, 1.25, and 1.5 covered 1280×800, 1440×900, and 1600×1000; they did not change native Windows display settings.
+- Current application tree passed the updater's package validation, including required inventory, scoring, and feed-matching modules.
+- Windows package script produced a versioned ZIP plus checksum and notes with the new feed matcher included. The ZIP root, SHA-256, safe extraction, and absence of database or progress files were verified. This was a local package check, not a release publication.
 - Normal and Gaming workload profiles were smoke-tested for their four/one-worker settings, caller environment restoration, and exit-code propagation.
 - The development branch is pushed and remote-verified; draft PR #1 is open and tracks the current feature branch.
 - Native Windows shortcut inspection and refresh passed after the first non-elevated save was denied. The existing shortcut was updated in place; no duplicate was created.
 
 ### Remaining limitations
 
-- The release-automation workflow workaround and outlier refinements are committed and pushed; GitHub Actions run 52256029404 passed both Linux and Windows gates.
-- The scaling run simulated Tk scaling values; native Windows system display settings were not changed. The application remains Tkinter-based, so the reconstructed design specification is not yet fully realized as the requested premium structural redesign. A visual UI review remains to be performed.
-- Deal scoring applies to watched products with saved sold comps. RSS feed leads are not automatically matched to products and remain unscored.
-- There is no completed-sale API integration. Sold evidence is still manual or CSV imported.
-- The first GitHub Actions attempt showed that `actions/checkout` cannot fetch this repository's SHA-256 commit ID. The workflow now downloads the exact GitHub archive instead; the corrected run still needs to be observed on GitHub.
+- The release-automation workflow workaround and outlier refinements are committed and pushed; GitHub Actions run 52256029404 passed both Linux and Windows gates. This milestone still needs its own CI run after push.
+- The product still uses Tkinter. This milestone restructures the shell and dashboard while retaining existing workflows. A post-fix visual review of every page and native scaling remains outstanding.
+- RSS matching is heuristic and configurable; close candidates remain uncertain until manually reviewed. Feed-based scores are provisional because the parsed asking amount is not a verified checkout total.
+- There is no supported completed-sale API access for this application. Official eBay documentation says Marketplace Insights is restricted and unavailable to new users; sold evidence remains manual or CSV imported. See `docs/SOLD_DATA_SOURCES.md`.
+- The first GitHub Actions attempt showed that `actions/checkout` cannot fetch this repository's SHA-256 commit ID. The workflow downloads the exact GitHub archive instead; that workaround was verified in run 52256029404.
 
 ### Next milestone
 
-Verify the corrected GitHub Actions run, then continue with source quality metadata, deal-feed linking, and visual polish before preparing a release candidate.
+Verify this milestone in Linux/Windows CI. Revisit the compact pipeline screenshot when the UI can be inspected without interrupting the user's window control, then continue the release-candidate checks.

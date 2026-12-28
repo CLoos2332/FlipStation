@@ -28,12 +28,16 @@ FlipStation is a Windows resale research workstation. Its interface should feel 
 - Use charts only when backed by stored application data. Label the period, unit, and source. Never fill missing history with invented values.
 - Provide useful empty states with a direct next action, such as adding a product or recording a sale.
 - Show a compact recent activity list when real activity records are available.
+- The sold-price trend groups qualifying stored completed sales by month and shows median landed sale price. Empty months remain empty; no history is synthesized.
+- The inventory pipeline counts saved records in each of the seven supported statuses. Realized net includes Sold records only.
+- The opportunity list is populated only from products that pass their saved evidence sample threshold.
 
 ### Products
 
 - Present product identity, SKU or model, category, acquisition assumptions, comparable coverage, and estimated profitability in a scannable table or card list.
 - Make search, filters, sorting, add, edit, and delete actions clear. Explain which values are estimates.
 - Keep product research connected to its comparable evidence and marketplace results.
+- Provide direct search across product name, SKU, category, and retailer, plus an opportunity-classification filter.
 
 ### Sold Comparables
 
@@ -41,6 +45,7 @@ FlipStation is a Windows resale research workstation. Its interface should feel 
 - Show sold date, marketplace, price, buyer-paid shipping, condition, match quality, source, and inclusion or exclusion reason.
 - Provide summary statistics only from qualifying stored records. Expose sample count and date window; identify outlier handling.
 - Make manual entry and CSV import understandable, validated, and reversible before save.
+- Retain manual versus CSV source type, local entry/check time, and source URL when supplied.
 
 ### Market Research
 
@@ -54,6 +59,7 @@ FlipStation is a Windows resale research workstation. Its interface should feel 
 - Show a transparent score breakdown for cost, expected net, ROI, sold evidence, recency, quality, and uncertainty.
 - Use the classifications Strong opportunity, Potential opportunity, Weak opportunity, and Insufficient evidence. Explain the classification in plain language.
 - Include loading, empty, stale-data, partial-failure, and retry states.
+- Show suggested product match, confidence, candidate evidence, and provisional economics for a matched lead with a detected asking amount. Always mark that amount unverified.
 
 ### Inventory
 

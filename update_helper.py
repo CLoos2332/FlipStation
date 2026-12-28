@@ -15,7 +15,7 @@ MAX_FILES = 2500
 MAX_UNCOMPRESSED = 250_000_000
 REQUIRED_FILES = {
     "flipstation.py", "version.py", "Run_FlipStation.bat", "update_helper.py",
-    "inventory.py", "deal_scoring.py",
+    "inventory.py", "deal_scoring.py", "feed_matching.py",
 }
 
 

@@ -27,7 +27,7 @@ $Files = @(
     'CHANGELOG.md', 'Create_Desktop_Shortcut.bat', 'FlipStation.ico', 'FlipStation_icon.png',
     'README.md', 'Refresh_Desktop_Shortcut.ps1', 'Run_FlipStation.bat',
     'Run_FlipStation_Debug.bat', 'Run_Tests.bat', 'build_release.ps1', 'deal_scoring.py',
-    'ebay_client.py', 'flipstation.py', 'inventory.py', 'maintenance.py', 'requirements.txt',
+    'ebay_client.py', 'feed_matching.py', 'flipstation.py', 'inventory.py', 'maintenance.py', 'requirements.txt',
     'resale_math.py', 'update_helper.py', 'updater.py', 'version.py'
 )
 foreach ($RelativePath in $Files) {

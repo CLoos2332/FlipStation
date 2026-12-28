@@ -81,5 +81,37 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.add_comps_batch(rows),0)
         self.assertEqual(len(self.store.comps(self.pid)),2)
 
+    def test_feed_items_migrate_match_metadata_and_allow_manual_correction(self):
+        self.store.add_feed('Deals','https://example.com/feed.xml')
+        feed_id=self.store.feeds()[0]['id']
+        self.assertTrue(self.store.add_feed_item(feed_id,'Test item deal','https://example.com/item/1','2026-06-01','',8.5))
+        item=self.store.feed_items()[0]
+        self.assertIsNone(item['matched_product_id'])
+        self.store.update_feed_match(item['id'],self.pid,0.94,'manual')
+        corrected=self.store.feed_items()[0]
+        self.assertEqual(corrected['matched_product_id'],self.pid)
+        self.assertEqual(corrected['match_method'],'manual')
+        self.assertEqual(corrected['matched_product_name'],'Test item')
+
+    def test_feed_items_deduplicate_same_url_across_sources(self):
+        self.store.add_feed('First','https://example.com/first.xml')
+        first=self.store.feeds()[0]['id']
+        self.store.add_feed('Second','https://example.com/second.xml')
+        second=self.store.feeds()[0]['id']
+        self.assertTrue(self.store.add_feed_item(first,'Deal','https://example.com/item/1','2026-06-01','',8.5))
+        self.assertFalse(self.store.add_feed_item(second,'Deal repost','https://EXAMPLE.com/item/1','2026-06-02','',9.5))
+        self.assertEqual(len(self.store.feed_items()),1)
+
+    def test_comparables_retain_entry_source_and_timestamp(self):
+        self.assertTrue(self.store.add_comp((self.pid,'2026-06-01','eBay',100,5,'New',1,'https://example.com/sold/1')))
+        manual=self.store.comps(self.pid)[0]
+        self.assertEqual(manual['source_type'],'manual')
+        self.assertTrue(manual['source_checked_at'])
+        batch=(self.pid,'2026-06-02','eBay',110,0,'New',1,'https://example.com/sold/2')
+        self.assertEqual(self.store.add_comps_batch([batch]),1)
+        csv_row=next(comp for comp in self.store.comps(self.pid) if comp['sold_date']=='2026-06-02')
+        self.assertEqual(csv_row['source_type'],'csv')
+        self.assertTrue(csv_row['source_checked_at'])
+
 if __name__ == '__main__':
     unittest.main()
