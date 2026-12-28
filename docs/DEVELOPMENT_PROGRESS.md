@@ -13,6 +13,9 @@
 - Applied condition matching consistently to profit estimates, comparable evidence statuses, and deal scores.
 - Added transparent scoring for watched products from qualifying completed sales. Active listings, non-exact matches, stale/future records, and incompatible conditions are excluded. Scores have plain-language reasons and show insufficient evidence below the configured sample threshold.
 - Updated the existing desktop shortcut in place. Native Windows inspection verified one shortcut, the Python GUI target, current app script arguments, working directory, and bundled ICO path.
+- Added the Windows package builder, Linux and Windows CI gates, and tag-only release publishing after successful validation.
+- Added reusable Normal and Gaming local workload profiles, with worker caps and lower process priorities.
+- Opened draft PR #1 for the recovered source and inventory/scoring milestone.
 
 ### Files changed since the recovery commit
 
@@ -25,9 +28,13 @@
 - `tests/test_store.py`
 - `tests/test_maintenance.py`
 - `tests/test_updater.py`
+- `build_release.ps1`
+- `.github/workflows/release.yml`
+- `tools/Invoke-DevWorkload.ps1`
 - `README.md`
 - `CHANGELOG.md`
 - `docs/DEVELOPMENT_PROGRESS.md`
+- `docs/DEVELOPMENT_RESOURCE_PROFILES.md`
 
 ### Verification performed
 
@@ -36,16 +43,19 @@
 - `git diff --check` passed.
 - Native Windows Tk startup smoke passed with a temporary `LOCALAPPDATA` directory: seven navigation pages, Inventory controls, and the persistent update button were present. Tk scaling was simulated at 1.0, 1.25, and 1.5 in 1280×800, 1440×900, and 1600×1000 windows; the update control remained inside the workspace.
 - Current application tree passed the updater's package validation, including required inventory and scoring modules.
+- Windows package script produced a versioned ZIP plus checksum and notes. The ZIP root, SHA-256, safe extraction, and absence of database or progress files were verified. This was a local package check, not a release publication.
+- Normal and Gaming workload profiles were smoke-tested for their four/one-worker settings, caller environment restoration, and exit-code propagation.
+- The development branch is pushed and remote-verified; draft PR #1 is open.
 - Native Windows shortcut inspection and refresh passed after the first non-elevated save was denied. The existing shortcut was updated in place; no duplicate was created.
 
 ### Remaining limitations
 
-- The new changes are not yet committed or pushed as a feature milestone.
-- Windows scaling checks at 100%, 125%, and 150% and a visual UI review remain to be performed.
+- The release-automation changes are not yet committed or pushed.
+- The scaling run simulated Tk scaling values; native Windows system display settings were not changed. A visual UI review remains to be performed.
 - Deal scoring applies to watched products with saved sold comps. RSS feed leads are not automatically matched to products and remain unscored.
 - There is no completed-sale API integration. Sold evidence is still manual or CSV imported.
-- GitHub Actions release automation has not been added yet.
+- GitHub Actions has not yet run on this branch; its workflow result still needs to be observed on GitHub.
 
 ### Next milestone
 
-Review and commit the inventory/scoring/navigation milestone, then add CI and packaging validation. Continue with comparable matching and outlier handling before preparing a release candidate.
+Commit and push the release automation, observe its GitHub Actions run, then continue with comparable source quality, outlier handling, and deal-feed linking before preparing a release candidate.

@@ -1,0 +1,89 @@
+name: Test and release FlipStation
+
+on:
+  push:
+    branches: [main, 'codex/**']
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flipstation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test and compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run full test suite
+        run: python -m unittest discover -s tests -v
+      - name: Compile application and tests
+        run: python -m compileall -q .
+
+  windows-package:
+    name: Build and validate Windows package
+    runs-on: windows-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run tests on Windows
+        run: python -m unittest discover -s tests -v
+      - name: Compile application and tests
+        run: python -m compileall -q .
+      - name: Build and validate release archive
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'flipstation-release'
+          if ($env:GITHUB_REF.StartsWith('refs/tags/')) {
+            ./build_release.ps1 -OutputDirectory $output -ExpectedTag $env:GITHUB_REF_NAME
+          } else {
+            ./build_release.ps1 -OutputDirectory $output
+          }
+      - name: Upload validated release files
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: flipstation-windows-release
+          path: |
+            ${{ runner.temp }}/flipstation-release/FlipStation_v*_Windows.zip
+            ${{ runner.temp }}/flipstation-release/FlipStation_v*_Windows.zip.sha256
+            ${{ runner.temp }}/flipstation-release/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Publish verified GitHub Release
+    runs-on: windows-latest
+    needs: [test, windows-package]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated files
+        uses: actions/download-artifact@v4
+        with:
+          name: flipstation-windows-release
+          path: release-assets
+      - name: Create release and attach package plus checksum
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $archive = Get-ChildItem release-assets -Filter 'FlipStation_v*_Windows.zip' -File | Select-Object -First 1
+          if (-not $archive) { throw 'Validated Windows ZIP was not downloaded.' }
+          $checksum = Get-Item ($archive.FullName + '.sha256') -ErrorAction Stop
+          $notes = Get-Item 'release-assets/RELEASE_NOTES.md' -ErrorAction Stop
+          gh release create $env:RELEASE_TAG $archive.FullName $checksum.FullName --verify-tag --title "FlipStation $env:RELEASE_TAG" --notes-file $notes.FullName
