@@ -71,6 +71,14 @@ class DealScoringTests(unittest.TestCase):
         self.assertEqual(stable["recent_sales_30d"], 5)
         self.assertTrue(any("Median absolute price spread" in reason for reason in stable["reasons"]))
 
+    def test_price_outlier_is_removed_from_scored_evidence(self):
+        comps = [sold(self.TODAY.replace(day=28-i), price) for i, price in enumerate((100, 102, 98, 1000))]
+        result = score_deal(50, comps, today=self.TODAY)
+        self.assertEqual(result["qualifying_comps"], 3)
+        self.assertEqual(result["conservative_resale"], 98)
+        self.assertEqual(result["rejected"]["outlier"], 1)
+        self.assertTrue(any("outlier" in reason for reason in result["reasons"]))
+
     def test_invalid_costs_and_fee_rate_are_rejected(self):
         for values in ({"acquisition_cost": float("nan")}, {"fee_pct": 101}, {"shipping_cost": -1}):
             kwargs = {"acquisition_cost": 20, "sold_comps": self.sample_comps(), "today": self.TODAY}

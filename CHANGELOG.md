@@ -7,11 +7,12 @@
 - Added a separate SQLite inventory ledger with acquisition, listing, and actual sale values; realized net and ROI use recorded transaction amounts only.
 - Added a backward-compatible product-condition column and included condition/variation in sold-comparable matching and duplicate identity.
 - Applied condition matching consistently to estimated profitability, comparable evidence statuses, and deal scores; mismatched or unknown conditions are excluded when product condition is known.
+- Added a transparent Tukey 1.5-IQR sold-price outlier check for samples of four or more records; flagged sales are labeled and excluded from mean, conservative estimate, and deal score.
 - Added product search, status filtering, sorting, editing, deletion, and an optional product image path in Inventory.
 - Added an explainable 100-point deal score for watched products using only exact, condition-compatible, recent completed sales, conservative resale value, fees, shipping, expected net, ROI, recency, price spread, and 30-day sales count.
 - Hardened update archive checks to require the new inventory and deal scoring modules.
 - Added a Windows release build script that checks tag/version agreement, creates the versioned ZIP and SHA-256 sidecar, prepares notes from the changelog, and validates the archive before returning artifacts.
-- Added GitHub Actions test gates on Linux and Windows, package validation on Windows, and tag-only GitHub Release publishing after both jobs pass.
+- Added GitHub Actions test gates on Linux and Windows, package validation on Windows, and tag-only GitHub Release publishing after both jobs pass. CI downloads an exact GitHub source archive because the SHA-256 repository cannot be fetched by the standard checkout action.
 - Added reusable Normal and Gaming local development profiles with bounded worker variables, lower process priority, explicit user selection, and environment restoration.
 - Updated the existing Windows Desktop shortcut in place to the recovered app and multi-resolution F/S monogram icon; verified its target, arguments, working directory, icon path, and single-shortcut count on Windows.
 - Added regression coverage for inventory persistence and sale calculations, scoring exclusions and breakdown inputs, comparable identity, package module requirements, and current-tree package validation.

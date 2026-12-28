@@ -1,6 +1,6 @@
 """Deterministic conservative resale calculations used by FlipStation."""
 from datetime import date, timedelta
-from statistics import median
+from statistics import median, mean, quantiles
 import math
 import re
 
@@ -34,6 +34,21 @@ def condition_matches(product_condition, comp_condition):
     return not expected or (actual == expected and actual != 'parts')
 
 
+def outlier_indices(values):
+    """Return Tukey 1.5-IQR outlier positions when at least four prices exist."""
+    try:
+        prices = [float(value) for value in values]
+    except (TypeError, ValueError, OverflowError):
+        return set()
+    if len(prices) < 4 or not all(math.isfinite(value) for value in prices):
+        return set()
+    quartiles = quantiles(prices, n=4, method='inclusive')
+    first, third = quartiles[0], quartiles[2]
+    spread = third - first
+    low, high = first - 1.5 * spread, third + 1.5 * spread
+    return {index for index, value in enumerate(prices) if value < low or value > high}
+
+
 def calculate_metrics(product, comps, today=None):
     today = today or date.today()
     try:
@@ -51,7 +66,7 @@ def calculate_metrics(product, comps, today=None):
             raise ValueError('Invalid product rule')
     except (ValueError, TypeError, KeyError, OverflowError):
         return {'n': 0, 'median': 0.0, 'conservative': 0.0, 'profit': None,
-                'roi': None, 'decision': 'Invalid product rules', 'confidence': 'None'}
+                'mean': 0.0, 'outliers': 0, 'roi': None, 'decision': 'Invalid product rules', 'confidence': 'None'}
     cutoff = today - timedelta(days=age_days)
     expected_condition = product.get('condition', '')
     valid = []
@@ -66,12 +81,15 @@ def calculate_metrics(product, comps, today=None):
                 and math.isfinite(sold_price) and math.isfinite(shipping)
                 and sold_price >= 0 and shipping >= 0
                 and condition_matches(expected_condition, comp.get('condition'))):
-            valid.append((sold, sold_price + shipping))
+            valid.append((sold, sold_price + shipping, comp))
 
-    prices = sorted(price for _, price in valid)
+    ordered_valid = sorted(valid, key=lambda item: item[1])
+    flagged = outlier_indices([price for _, price, _ in ordered_valid])
+    included = [item for index, item in enumerate(ordered_valid) if index not in flagged]
+    prices = sorted(price for _, price, _ in included)
     if not prices:
         return {'n': 0, 'median': 0.0, 'conservative': 0.0, 'profit': None,
-                'roi': None, 'decision': 'Need comps', 'confidence': 'None'}
+                'mean': 0.0, 'outliers': len(flagged), 'roi': None, 'decision': 'Need comps', 'confidence': 'None'}
 
     # Nearest-rank 25th percentile is intentionally conservative for small samples.
     conservative = prices[max(0, math.ceil(0.25 * len(prices)) - 1)]
@@ -79,16 +97,17 @@ def calculate_metrics(product, comps, today=None):
     landed_cost = buy + fee + outbound_shipping
     profit = conservative - landed_cost
     roi = (profit / buy * 100) if buy > 0 else 0.0
-    enough = len(valid) >= min_comps
+    enough = len(prices) >= min_comps
     passed = enough and profit >= min_profit and roi >= min_roi
-    if len(valid) >= 20:
+    if len(prices) >= 20:
         confidence = 'Higher sample'
-    elif len(valid) >= 8:
+    elif len(prices) >= 8:
         confidence = 'Moderate sample'
     else:
         confidence = 'Limited sample'
     decision = 'Eligible for review' if passed else ('Insufficient comps' if not enough else 'Below profit rules')
-    return {'n': len(valid), 'median': median(prices), 'conservative': conservative,
+    return {'n': len(prices), 'n_before_outliers': len(valid), 'outliers': len(flagged),
+            'median': median(prices), 'mean': mean(prices), 'conservative': conservative,
             'profit': profit, 'roi': roi, 'decision': decision, 'confidence': confidence}
 
 

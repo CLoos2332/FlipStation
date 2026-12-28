@@ -1,6 +1,6 @@
 import unittest
 from datetime import date
-from resale_math import calculate_metrics, comparable_status
+from resale_math import calculate_metrics, comparable_status, outlier_indices
 
 PRODUCT = {
     'buy_price': 95, 'fee_pct': 10, 'fee_fixed': 1,
@@ -79,6 +79,21 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(result['conservative'], 120)
         self.assertEqual(comparable_status(comps[1], 30, today=date(2026,12,27), product_condition='New'), 'Condition mismatch')
         self.assertEqual(comparable_status(comps[2], 30, today=date(2026,12,27), product_condition='New'), 'Condition unknown')
+
+    def test_price_outliers_are_excluded_from_mean_and_estimate(self):
+        comps = [
+            {'sold_date':'2026-12-20','sold_price':100,'buyer_shipping':0,'exact_match':1},
+            {'sold_date':'2026-12-21','sold_price':102,'buyer_shipping':0,'exact_match':1},
+            {'sold_date':'2026-12-22','sold_price':98,'buyer_shipping':0,'exact_match':1},
+            {'sold_date':'2026-12-23','sold_price':1000,'buyer_shipping':0,'exact_match':1},
+        ]
+        result = calculate_metrics(dict(PRODUCT,min_comps=3), comps, today=date(2026,12,27))
+        self.assertEqual(result['n_before_outliers'], 4)
+        self.assertEqual(result['n'], 3)
+        self.assertEqual(result['outliers'], 1)
+        self.assertEqual(result['mean'], 100)
+        self.assertEqual(result['conservative'], 98)
+        self.assertEqual(outlier_indices([100,102,98,1000]), {3})
 
     def test_invalid_comparable_price_is_explained(self):
         base = {'sold_date':'2026-12-20','sold_price':float('inf'),'buyer_shipping':0,'exact_match':1}

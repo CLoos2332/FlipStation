@@ -10,6 +10,7 @@ The published baseline remains v0.8.1. The current development branch adds a per
 - Deal scores use qualifying completed sales only. The conservative estimate is the nearest-rank 25th percentile; active asking prices never count as sold evidence.
 - Watched products can store a condition or variation. Scoring excludes sold records with an incompatible or unknown condition when the watched product condition is specified.
 - Profit estimates and comparable evidence labels use the same condition check.
+- Four or more qualifying sold prices use a Tukey 1.5-IQR check; flagged outliers are identified and excluded from the displayed average and estimate.
 - Feed discoveries stay labeled as leads until there is a product, acquisition cost, and qualifying sold evidence to evaluate.
 - The update button and installed version remain visible in the persistent application toolbar.
 

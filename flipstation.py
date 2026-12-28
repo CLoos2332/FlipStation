@@ -1,7 +1,7 @@
 import sqlite3, tkinter as tk, csv, math, os, webbrowser, urllib.request, urllib.error, threading, re, html, sys, subprocess, shutil, tempfile, queue
 from urllib.parse import quote_plus, urlparse
 from ebay_client import get_app_token, search_active_listings, save_credentials, load_credentials
-from resale_math import calculate_metrics
+from resale_math import calculate_metrics, comparable_status, outlier_indices
 from tkinter import ttk, messagebox, filedialog
 from datetime import date, datetime, timedelta
 from statistics import median, mean
@@ -782,10 +782,14 @@ class FlipStation(tk.Tk):
         raw=self.comp_product.get(); pid=int(raw.split('|',1)[0]) if raw else None
         if not pid: self.comp_summary.config(text='Add a product first, then select it here.'); return
         p=self.store.product(pid); m=self.get_metrics(p); total_comps=len(self.store.comps(pid))
-        self.comp_summary.config(text=f"{p['name']}  •  {m['n']} / {total_comps} sales included  •  Median ${m['median']:.2f}  •  Conservative estimate ${m['conservative']:.2f}  •  Estimated net ${m['profit']:.2f}  •  {m['confidence']}" if m['n'] else f"{p['name']}  •  No qualifying comps yet ({total_comps} stored; excluded records are labeled below).")
-        for c in self.store.comps(pid):
-            from resale_math import comparable_status
+        self.comp_summary.config(text=f"{p['name']}  •  {m['n']} / {total_comps} sales included  •  Median ${m['median']:.2f}  •  Average ${m['mean']:.2f}  •  Conservative estimate ${m['conservative']:.2f}  •  Estimated net ${m['profit']:.2f}  •  {m['outliers']} price outlier(s) excluded  •  {m['confidence']}" if m['n'] else f"{p['name']}  •  No qualifying comps yet ({total_comps} stored; excluded records are labeled below).")
+        comps=self.store.comps(pid)
+        included_prices=sorted((float(c['sold_price'])+float(c['buyer_shipping'] or 0),int(c['id'])) for c in comps if comparable_status(dict(c),int(p['max_comp_age']),product_condition=p['condition'])=='Included')
+        outlier_positions=outlier_indices([price for price,_ in included_prices])
+        outlier_ids={comp_id for index,(_,comp_id) in enumerate(included_prices) if index in outlier_positions}
+        for c in comps:
             status=comparable_status(dict(c),int(p['max_comp_age']),product_condition=p['condition'])
+            if status=='Included' and int(c['id']) in outlier_ids: status='Price outlier (excluded)'
             self.comp_tree.insert('', 'end',iid=str(c['id']),values=(c['sold_date'],c['marketplace'],f"${c['sold_price']:.2f}",f"${c['buyer_shipping']:.2f}",c['condition'] or 'Unknown','Exact' if c['exact_match'] else 'Review',status,c['url'] or ''),tags=('included' if status=='Included' else 'excluded',))
     def refresh_dashboard(self):
         ps=self.store.products(); eligible=0; total=0; vals=[]

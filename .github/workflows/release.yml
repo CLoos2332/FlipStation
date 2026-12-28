@@ -20,13 +20,27 @@ jobs:
     name: Test and compile
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Download exact GitHub source snapshot
+        id: source
+        env:
+          SOURCE_URL: https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.ref }}
+        run: |
+          archive="$RUNNER_TEMP/flipstation-source.zip"
+          extract="$RUNNER_TEMP/flipstation-source"
+          curl --fail --location --silent --show-error "$SOURCE_URL" --output "$archive"
+          mkdir -p "$extract"
+          unzip -q "$archive" -d "$extract"
+          root="$(find "$extract" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$root"
+          echo "root=$root" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Run full test suite
+        working-directory: ${{ steps.source.outputs.root }}
         run: python -m unittest discover -s tests -v
       - name: Compile application and tests
+        working-directory: ${{ steps.source.outputs.root }}
         run: python -m compileall -q .
 
   windows-package:
@@ -34,16 +48,31 @@ jobs:
     runs-on: windows-latest
     needs: test
     steps:
-      - uses: actions/checkout@v4
+      - name: Download exact GitHub source snapshot
+        id: source
+        shell: pwsh
+        env:
+          SOURCE_URL: https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.ref }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'flipstation-source.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'flipstation-source'
+          Invoke-WebRequest -Uri $env:SOURCE_URL -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $root = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
+          if (-not $root) { throw 'GitHub source archive did not contain a project directory.' }
+          "root=$($root.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Run tests on Windows
+        working-directory: ${{ steps.source.outputs.root }}
         run: python -m unittest discover -s tests -v
       - name: Compile application and tests
+        working-directory: ${{ steps.source.outputs.root }}
         run: python -m compileall -q .
       - name: Build and validate release archive
         shell: pwsh
+        working-directory: ${{ steps.source.outputs.root }}
         run: |
           $output = Join-Path $env:RUNNER_TEMP 'flipstation-release'
           if ($env:GITHUB_REF.StartsWith('refs/tags/')) {

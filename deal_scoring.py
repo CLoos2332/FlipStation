@@ -5,7 +5,7 @@ import math
 from datetime import date, timedelta
 from statistics import median
 from typing import Any, Mapping, Sequence
-from resale_math import condition_group
+from resale_math import condition_group, outlier_indices
 
 
 def _finite_nonnegative(value: Any, default: float = 0.0) -> float | None:
@@ -49,7 +49,7 @@ def score_deal(
 
     expected_condition = condition_group(condition)
     eligible: list[tuple[date, float]] = []
-    rejected = {"active": 0, "non_exact": 0, "condition": 0, "invalid": 0, "stale": 0}
+    rejected = {"active": 0, "non_exact": 0, "condition": 0, "invalid": 0, "stale": 0, "outlier": 0}
     all_records = 0
     for comp in sold_comps:
         if comp.get("active") or str(comp.get("listing_type", "")).casefold() == "active":
@@ -85,6 +85,10 @@ def score_deal(
         eligible.append((sold_day, price + buyer_shipping))
 
     eligible.sort(key=lambda row: row[0])
+    outliers = outlier_indices([price for _, price in eligible])
+    rejected["outlier"] = len(outliers)
+    accepted_before_outliers = len(eligible)
+    eligible = [item for index, item in enumerate(eligible) if index not in outliers]
     prices = sorted(price for _, price in eligible)
     count = len(prices)
     if count:
@@ -109,7 +113,7 @@ def score_deal(
     recency_points = 10 if average_age <= 30 else 7 if average_age <= 60 else 4 if average_age <= 90 else 0
     consistency_points = 15 if mad_ratio <= 0.10 else 12 if mad_ratio <= 0.20 else 9 if mad_ratio <= 0.35 else 5 if mad_ratio <= 0.60 else 2
     demand_points = 10 if recent_count >= 5 else 8 if recent_count >= 3 else 5 if recent_count >= 1 else 0
-    exact_ratio = count / all_records if all_records else 0.0
+    exact_ratio = accepted_before_outliers / all_records if all_records else 0.0
     quality_points = 10 if exact_ratio >= 0.95 else 7 if exact_ratio >= 0.75 else 4 if exact_ratio >= 0.50 else 0
 
     components = {
