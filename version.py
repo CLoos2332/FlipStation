@@ -1,0 +1,6 @@
+"""Single source of truth for the installed FlipStation build and update channel."""
+APP_NAME = "FlipStation"
+VERSION = "0.8.1"
+CHANNEL = "stable"
+UPDATE_REPOSITORY = "CLoos2332/FlipStation"
+BUILD_LABEL = f"v{VERSION}"
