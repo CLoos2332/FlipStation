@@ -26,37 +26,38 @@ Treat FlipStation as a production-minded Windows resale research workstation. Wo
 - Maintain the approved visual direction: premium gaming command center, balanced cards and useful charts, balanced blue/green/violet palette. A real layout/interaction redesign is expected when UI work is scheduled; recoloring the old layout is not sufficient.
 - Local-first by default. Do not commit secrets, credentials, local databases, customer data, or personal files.
 
-## Adaptive hardware protection — mandatory
-The user's PC is an AMD Ryzen 7 7800X3D (8 cores / 16 threads), 32 GB RAM, NVIDIA RTX 4070 SUPER, SSD/NVMe. The user wants FlipStation to use somewhat more resources when the PC is otherwise idle, then automatically return to a conservative profile when a game or other demanding foreground workload starts. Gaming and video/streaming responsiveness take priority over scan speed.
+## Adaptive local Codex workload protection — mandatory
 
-Implement two cooperative profiles, with conservative defaults and hysteresis:
+This policy governs **Codex and other development tools running locally on the user's PC**. It does not describe FlipStation's runtime resource budget. Apply the same intent to local builds, tests, packaging, indexing, scripts, and other development-time jobs.
+
+Known workstation: AMD Ryzen 7 7800X3D (8 cores / 16 threads), 32 GB RAM, NVIDIA RTX 4070 SUPER, SSD/NVMe. Gaming and other foreground interactive workloads take priority over development speed.
+
+### Core rules
+- Prefer cloud Codex execution for heavy or long-running work when the task and repository access support it. ChatGPT cloud reasoning and Codex cloud tasks generally run remotely; do not describe them as consuming the user's local CPU/GPU.
+- Apply local resource limits only to work actually running on the user's PC. Keep local orchestration, editor, and monitoring overhead lightweight.
+- Never use the GPU for routine builds/tests unless a task genuinely requires it.
+- Never terminate user applications, alter Windows global power plans, or change game settings to make room for development work.
+- Do not claim automatic game detection or resource enforcement unless the actual execution environment implements and verifies it.
 
 ### Normal / idle-PC profile
-Use only when no demanding foreground application is detected and system load/headroom is healthy:
-- Target average CPU use attributable to FlipStation background work: up to 8% of total system CPU; do not treat this as a guaranteed hard cap.
-- Limit background work to at most 2 worker threads, with bounded queues.
-- Target FlipStation process memory below 1.5 GB; warn and throttle at 1.5 GB, pause nonessential jobs at 2 GB, and recover gracefully.
-- At most 3 simultaneous network requests, with explicit timeouts, rate limits, and backoff.
-- No dedicated GPU processing for ordinary research/scanning.
+When the PC is idle or lightly used and system headroom is healthy:
+- Allow moderate parallelism, normally no more than 2 concurrent heavy local jobs.
+- Keep build/test worker counts bounded (start around 4 workers total, not all 16 logical threads); increase only when measured headroom justifies it.
+- Aim to keep Codex-related local memory use below roughly 8 GB, leaving substantial memory for Windows and user applications.
+- Avoid simultaneous duplicate builds, test runs, or expensive repository scans.
 
-### Gaming / high-load profile
-Switch promptly when a recognized game/full-screen 3D application or high system load is detected:
-- Target average CPU use attributable to background work below 3% of total system CPU.
-- Limit background processing to one worker and pause CPU-heavy scans, indexing, bulk imports and nonessential maintenance.
-- Target process memory below 1 GB; at 1.25 GB throttle, and at 1.5 GB pause nonessential work and release reclaimable memory.
-- At most 2 simultaneous network requests.
-- Continue only lightweight essential operations; never interrupt or terminate other applications.
+### Gaming / high-demand profile
+When a game or another demanding foreground workload is active, or system pressure is high:
+- Reduce heavy local development concurrency to one job and one worker where configurable.
+- Defer or pause long tests, packaging, benchmarks, bulk indexing, and other CPU/disk-heavy tasks when safe; continue lightweight independent work or use cloud execution.
+- Aim to keep Codex-related local memory use around 2–3 GB or lower where practical.
+- Preserve game responsiveness first. Do not promise a strict CPU or RAM cap unless the runner actually supports and verifies one.
 
-### Detection and safe transitions
-- Use conservative, privacy-respecting local process/system-load signals; do not upload process lists or application usage.
-- Do not rely solely on a brittle hard-coded game-name list. Combine configurable known-game detection, foreground/full-screen process hints, and system CPU/memory pressure.
-- Provide a user-visible status showing the active profile and why it was selected, plus a manual conservative override.
-- Use hysteresis and minimum dwell times to avoid rapid profile oscillation. Switch to gaming/high-load mode quickly; return to normal only after sustained low load and no demanding foreground app.
-- Never change Windows global power plans, game settings, process priorities of other applications, or kill/suspend other applications.
-- Run FlipStation's own background process at below-normal priority where appropriate, without degrading interactive UI responsiveness.
-- If detection is unavailable or uncertain, choose the conservative gaming/high-load profile.
-- No permanent background service or elevated administrator requirement solely for profile detection.
-- Make thresholds configurable but provide safe defaults. Do not claim hard CPU/RAM enforcement when only cooperative scheduling and throttling exist.
+### Detection and transitions
+- Use process/system-load detection only where supported by the actual local runner or a transparent helper script. If reliable automatic detection is unavailable, provide clearly documented normal and gaming profiles or ask before starting a heavy local job; do not pretend the switch is automatic.
+- Switch conservatively when gaming/high load is detected. Return to normal parallelism only after sustained headroom.
+- Do not upload process lists or private application-usage details.
+- Report whether a task ran locally or in the cloud when that distinction materially affects resource use, and disclose any workload that could not be throttled.
 
 ## Release and updater safety
 - Never publish a release from an untested or unreviewed build.
